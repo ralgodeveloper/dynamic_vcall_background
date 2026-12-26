@@ -1,0 +1,9 @@
+numpy>=1.24
+opencv-python>=4.8
+pyvirtualcam>=0.11
+pymunk>=6.5
+mediapipe>=0.10
+
+# --- optional GPU upgrade for the RVM backend (pick one) ---
+# onnxruntime-gpu>=1.17         -> pip install -e ".[rvm]"
+# onnxruntime-directml>=1.17    -> pip install -e ".[rvm-directml]"  (Windows, no CUDA)

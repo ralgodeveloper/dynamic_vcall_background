@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dzb"
+version = "0.1.0"
+description = "Dynamic Zoom background: person-matte-aware overlay pipeline"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "opencv-python",
+    "pyvirtualcam",
+    "pymunk",
+    "mediapipe",          # default segmentation backend — runs out of the box
+]
+
+[project.optional-dependencies]
+# GPU upgrade: Robust Video Matting via ONNX Runtime (pick one)
+rvm = ["onnxruntime-gpu"]                # NVIDIA + CUDA toolkit
+rvm-directml = ["onnxruntime-directml"]  # Windows, any DX12 GPU, no CUDA needed
+rvm-cpu = ["onnxruntime"]                # CPU only (slow)
+
+[project.scripts]
+dzb = "dzb.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
