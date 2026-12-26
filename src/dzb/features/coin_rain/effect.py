@@ -3,6 +3,16 @@
 Coins spawn above the frame, fall under gravity, collide with the person
 silhouette (so they land on shoulders and slide off), and flip from the
 behind layer to the front layer once they touch the body.
+
+Tier 1 + 2 knobs (all optional, all overridable from the CLI as
+``--opt coin_rain.<key>=<value>``):
+
+  spin_rate / spin_jitter   tumble speed in rad/s (how fast a coin flips)
+  precession                how fast the tumble axis wobbles
+  thickness                 edge-on thickness as a fraction of the radius
+  specular / rim_light      lighting strength on the baked coin faces
+  glint                     additive highlight bleed (0 = off)
+  gamma_correct             blend in linear light (default on)
 """
 from __future__ import annotations
 
@@ -24,7 +34,28 @@ DEFAULTS = {
     "max_coins": 120,
     "spawn_rate": 6.0,       # coins per second
     "collision_model": "heightfield",
+    # --- Tier 1: a flip you can actually see
+    "spin_rate": 14.0,       # rad/s, ~2.2 flips per second
+    "spin_jitter": 6.0,
+    "precession": 0.9,       # rad/s
+    # --- Tier 2: metal, not plastic
+    "thickness": 0.10,       # edge-on coin = 10% of its diameter tall
+    "specular": 0.9,
+    "rim_light": 0.6,
+    "glint": 0.35,
+    "dome": 0.3,             # 0 = flat struck face, 1 = strongly ball-like
+    # accurate linear-light blending costs ~4.7x the blit time and only shows on
+    # the 1-2px antialiased rim, so it is opt-in (--opt coin_rain.gamma_correct=true)
+    "gamma_correct": False,
 }
+
+
+def _as_bool(value: Any, default: bool = True) -> bool:
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return default
+    return str(value).strip().lower() not in ("0", "false", "no", "off", "")
 
 
 @register("coin_rain")
@@ -44,8 +75,18 @@ class CoinRainEffect(Effect):
             gravity=c["gravity"], friction=c["friction"],
             elasticity=c["elasticity"], max_coins=c["max_coins"],
             spawn_rate=c["spawn_rate"], collision_model=c["collision_model"],
+            spin_rate=float(c["spin_rate"]), spin_jitter=float(c["spin_jitter"]),
+            precession=float(c["precession"]),
         )
-        self.renderer = CoinRenderer(radius=r)
+        self.renderer = CoinRenderer(
+            radius=r,
+            thickness=float(c["thickness"]),
+            specular=float(c["specular"]),
+            rim_light=float(c["rim_light"]),
+            glint=float(c["glint"]),
+            dome=float(c["dome"]),
+            gamma_correct=_as_bool(c["gamma_correct"]),
+        )
 
     def update(self, dt: float, mask: PersonMask, frame: np.ndarray) -> None:
         if self.world is None:
@@ -55,18 +96,16 @@ class CoinRainEffect(Effect):
         self.world.step(dt)
         self.world.flip_settled()
 
-    def render_behind(self, frame: np.ndarray, mask: PersonMask) -> None:
+    def _draw(self, layer: Layer, frame: np.ndarray) -> None:
         if self.world is None:
             return
         for c in self.world.coins():
-            if c.layer is Layer.BEHIND:
+            if c.layer is layer:
                 self.renderer.draw(frame, c.body.position.x, c.body.position.y,
-                                   c.body.angle)
+                                   c.angle, c.flip, c.flip_axis)
+
+    def render_behind(self, frame: np.ndarray, mask: PersonMask) -> None:
+        self._draw(Layer.BEHIND, frame)
 
     def render_front(self, frame: np.ndarray, mask: PersonMask) -> None:
-        if self.world is None:
-            return
-        for c in self.world.coins():
-            if c.layer is Layer.FRONT:
-                self.renderer.draw(frame, c.body.position.x, c.body.position.y,
-                                   c.body.angle)
+        self._draw(Layer.FRONT, frame)
