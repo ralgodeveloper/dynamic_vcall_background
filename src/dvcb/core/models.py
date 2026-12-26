@@ -1,6 +1,6 @@
 """Model asset fetching.
 
-Models are downloaded and cached on first use (or by `python -m dzb doctor`),
+Models are downloaded and cached on first use (or by `python -m dvcb doctor`),
 so the user never has to find and place a model file by hand.
 """
 from __future__ import annotations
@@ -39,7 +39,7 @@ def ensure_model(name: str, models_dir: str = "models",
     if not auto_download:
         raise FileNotFoundError(
             f"model {name!r} is missing at {dest} and auto-download is off. "
-            f"Enable models.auto_download in config, or run: python -m dzb doctor"
+            f"Enable models.auto_download in config, or run: python -m dvcb doctor"
         )
     dest.parent.mkdir(parents=True, exist_ok=True)
     _download(spec["url"], dest)
@@ -54,11 +54,11 @@ def ensure_model(name: str, models_dir: str = "models",
 
 def _download(url: str, dest: Path, timeout: int = 120) -> None:
     tmp = dest.with_suffix(dest.suffix + ".part")
-    print(f"[dzb] downloading {dest.name} ...")
+    print(f"[dvcb] downloading {dest.name} ...")
     with urllib.request.urlopen(url, timeout=timeout) as resp, open(tmp, "wb") as out:
         shutil.copyfileobj(resp, out, length=1 << 16)
     tmp.replace(dest)
-    print(f"[dzb] saved -> {dest} ({dest.stat().st_size} bytes)")
+    print(f"[dvcb] saved -> {dest} ({dest.stat().st_size} bytes)")
 
 
 def _sha256(path: Path) -> str:

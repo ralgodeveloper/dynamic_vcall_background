@@ -2,8 +2,8 @@
 import numpy as np
 import pytest
 
-from dzb.core.effect import Effect, EffectContext
-from dzb.core.mask import PersonMask
+from dvcb.core.effect import Effect, EffectContext
+from dvcb.core.mask import PersonMask
 
 
 class DummyEffect(Effect):

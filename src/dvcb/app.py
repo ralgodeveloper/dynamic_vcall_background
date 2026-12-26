@@ -1,12 +1,12 @@
 """Composition root. There is NO config file — every parameter is a CLI flag.
 
-This is the ONLY module that imports both dzb.core and dzb.features. It parses
+This is the ONLY module that imports both dvcb.core and dvcb.features. It parses
 the command line, builds the stages, resolves effects by name, and runs.
 
-    python -m dzb --preview
-    python -m dzb --output virtualcam --backend rvm --device cuda
-    python -m dzb --effects coin_rain --opt coin_rain.spawn_rate=10
-    python -m dzb doctor
+    python -m dvcb --preview
+    python -m dvcb --output virtualcam --backend rvm --device cuda
+    python -m dvcb --effects coin_rain --opt coin_rain.spawn_rate=10
+    python -m dvcb doctor
 """
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def _coerce(value: str):
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="dzb", description="dynamic zoom background")
+    p = argparse.ArgumentParser(prog="dvcb", description="dynamic vcall background")
     p.add_argument("--width", type=int, default=1280)
     p.add_argument("--height", type=int, default=720)
     p.add_argument("--fps", type=float, default=30.0)
@@ -150,7 +150,7 @@ def main(argv: list[str] | None = None) -> int:
     # Subcommand: doctor (preflight, no camera needed)
     if argv and argv[0] == "doctor":
         from .core import diagnostics
-        p = argparse.ArgumentParser(prog="dzb doctor")
+        p = argparse.ArgumentParser(prog="dvcb doctor")
         p.add_argument("--models-dir", default="models")
         dargs, _ = p.parse_known_args(argv[1:])
         return diagnostics.report({"models": {"dir": dargs.models_dir}})

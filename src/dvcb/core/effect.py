@@ -1,7 +1,7 @@
 """Effect contract: the ONLY thing the core knows about features.
 
 The core must never import a concrete feature. Features are resolved by name
-through dzb.features.registry and receive a PersonMask + frame each tick.
+through the effect registry and receive a PersonMask + frame each tick.
 """
 from __future__ import annotations
 

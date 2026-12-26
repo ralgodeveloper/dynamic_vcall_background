@@ -1,5 +1,5 @@
 """Preflight checks: backends importable, GPU present, virtual-camera driver
-installed, model files cached.  Run with:  python -m dzb doctor
+installed, model files cached.  Run with:  python -m dvcb doctor
 """
 from __future__ import annotations
 
@@ -93,7 +93,7 @@ def _probe_virtualcam() -> dict[str, tuple[bool, str]]:
 
 def report(cfg: dict | None = None) -> int:
     cfg = cfg or {}
-    print("== dzb doctor ==")
+    print("== dvcb doctor ==")
     print(f"python {sys.version.split()[0]}  ({platform.system()})")
 
     print("\n-- segmentation backends --")
@@ -149,5 +149,5 @@ def report(cfg: dict | None = None) -> int:
     elif has_gpu and not (ort and gpu_provider):
         print('  pip install -e ".[rvm]"  (or ".[rvm-directml]")')
     else:
-        print("  python -m dzb --config config/default.yaml --preview")
+        print("  python -m dvcb --config config/default.yaml --preview")
     return 0

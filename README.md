@@ -1,4 +1,4 @@
-# dynamic_zoom_background
+# dynamic_vcall_background
 
 Real-time pipeline that replaces your Zoom webcam feed with a composited scene:
 your real person matte (like Zoom's background removal) with a physics
@@ -10,7 +10,7 @@ the top, land on your shoulders, and slide off.
 > `docs/ARCHITECTURE.md`.
 
 > **There is no config file.** Every parameter is a command-line flag with a
-> sensible default. Run `python -m dzb -h` for the full list.
+> sensible default. Run `python -m dvcb -h` for the full list.
 
 ---
 
@@ -23,13 +23,13 @@ the top, land on your shoulders, and slide off.
 
 ### 1 · Get the project
 
-From the NAS: `\\192.168.31.166\Shared\Projects\dynamic_zoom_background`.
-Copy it to your PC, e.g. `C:\dev\dynamic_zoom_background`.
+From the NAS: `\\192.168.31.166\Shared\Projects\dynamic_vcall_background`.
+Copy it to your PC, e.g. `C:\dev\dynamic_vcall_background`.
 
 ### 2 · Create a venv and install
 
 ```powershell
-cd C:\dev\dynamic_zoom_background
+cd C:\dev\dynamic_vcall_background
 python -m venv .venv
 .venv\Scripts\Activate.ps1            # PowerShell
 # cmd.exe instead:   .venv\Scripts\activate.bat
@@ -58,7 +58,7 @@ python -m pip install -e ".[rvm-cpu]"        # CPU only
 ### 5 · Check the setup
 
 ```powershell
-python -m dzb doctor
+python -m dvcb doctor
 ```
 
 ---
@@ -69,36 +69,36 @@ Every new terminal starts outside the venv, so point it at the project venv firs
 **activate** it:
 
 ```powershell
-cd C:\dev\dynamic_zoom_background
+cd C:\dev\dynamic_vcall_background
 .venv\Scripts\Activate.ps1          # PowerShell
 # cmd.exe instead:   .venv\Scripts\activate.bat
 ```
 
 or, without activating, call the venv's interpreter directly (and it also has a
-`dzb` console script installed):
+`dvcb` console script installed):
 
 ```powershell
-.venv\Scripts\python -m dzb --preview
-.venv\Scripts\dzb --preview
+.venv\Scripts\python -m dvcb --preview
+.venv\Scripts\dvcb --preview
 ```
 
 With the venv active:
 
 ```powershell
 # local preview window (no Zoom, no driver)
-python -m dzb --preview
+python -m dvcb --preview
 
 # into Zoom through the virtual camera
-python -m dzb --output virtualcam
+python -m dvcb --output virtualcam
 
 # GPU backend
-python -m dzb --preview --backend rvm --device cuda
+python -m dvcb --preview --backend rvm --device cuda
 
 # only the coin feature, tuned
-python -m dzb --preview --effects coin_rain --opt coin_rain.spawn_rate=10 --opt coin_rain.coin_radius=26
+python -m dvcb --preview --effects coin_rain --opt coin_rain.spawn_rate=10 --opt coin_rain.coin_radius=26
 
 # list registered effects
-python -m dzb --list-effects
+python -m dvcb --list-effects
 ```
 
 Zoom settings (once): **Camera** = `Unity Video Capture` (or `OBS Virtual
@@ -142,10 +142,10 @@ relative to the current directory (so the downloaded model cache stays put).
 | Symptom | Fix |
 |---|---|
 | `python` not found | try `py -3`, or reinstall Python with "Add to PATH" |
-| `No module named dzb` | run from the project root after `pip install -e .` |
+| `No module named dvcb` | run from the project root after `pip install -e .` |
 | `missing dependency 'mediapipe'` | `python -m pip install -e .` |
 | `missing dependency 'onnxruntime'` | `pip install -e ".[rvm]"` or `".[rvm-directml]"` |
-| `--backend rvm` fails on GPU | `python -m dzb doctor` to see the provider; try `--device directml` |
+| `--backend rvm` fails on GPU | `python -m dvcb doctor` to see the provider; try `--device directml` |
 | No virtual camera in Zoom | install UnityCapture/OBS; check `--vcam-device` matches |
 | Background still removed by Zoom | set Zoom Virtual Background to **None** |
 
@@ -153,9 +153,9 @@ relative to the current directory (so the downloaded model cache stays put).
 
 ## Layout
 
-    src/dzb/core/        CORE PIPELINE  (feature-agnostic; must not import features)
-    src/dzb/features/    FEATURES       (pluggable; coin_rain is one)
-    src/dzb/app.py       composition root: CLI parsing + wiring + doctor
+    src/dvcb/core/        CORE PIPELINE  (feature-agnostic; must not import features)
+    src/dvcb/features/    FEATURES       (pluggable; coin_rain is one)
+    src/dvcb/app.py       composition root: CLI parsing + wiring + doctor
     docs/ARCHITECTURE.md design rationale, layer contract, perf budget
 
 ## Status

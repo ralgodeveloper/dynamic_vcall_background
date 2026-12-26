@@ -26,7 +26,7 @@ Zoom sees an ordinary webcam.
 
 ## The core / feature boundary
 
-`dzb.core` is feature-agnostic and **must not import `dzb.features`**.
+`dvcb.core` is feature-agnostic and **must not import `dvcb.features`**.
 This is enforced by `tests/test_architecture.py`.
 
 The core exposes exactly two things to a feature:
@@ -58,21 +58,21 @@ it over the person is correct).
 
 ## Configuration: command line only
 
-There is no config file. Every parameter is a `python -m dzb` flag with a
-default; see `python -m dzb -h` and the README flag table.
+There is no config file. Every parameter is a `python -m dvcb` flag with a
+default; see `python -m dvcb -h` and the README flag table.
 
 ## Features are resolved by name
 
-`dzb.features.registry` maps a name -> class. The CLI (`--effects`,
+`dvcb.features.registry` maps a name -> class. The CLI (`--effects`,
 `--disable-effect`, `--opt`) selects and configures effects by name. `app.py`
 (the composition root) imports the feature packages and builds them. The core
 never sees a feature class.
 
 To add a feature:
 
-1. Create `src/dzb/features/<name>/` with an `Effect` subclass.
+1. Create `src/dvcb/features/<name>/` with an `Effect` subclass.
 2. Decorate it with `@register("<name>")`.
-3. Import it from `src/dzb/features/<name>/__init__.py`.
+3. Import it from `src/dvcb/features/<name>/__init__.py`.
 4. Done — the effect is registered and selectable via `--effects`.
 
 No core file changes.
@@ -106,5 +106,5 @@ only the `--driver` flag changes. Windows 11 also has a first-party
 
 ## Persistence note
 
-This project lives on the NAS at `Shared/Projects/dynamic_zoom_background`.
+This project lives on the NAS at `Shared/Projects/dynamic_vcall_background`.
 The agent container has no SMB mount; access is via the pysmb helper.

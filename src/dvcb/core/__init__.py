@@ -1,4 +1,4 @@
-"""Core pipeline. Feature-agnostic: this package must never import dzb.features."""
+"""Core pipeline. Feature-agnostic: this package must never import dvcb.features."""
 
 from .effect import Effect, EffectContext
 from .mask import PersonMask, MaskSmoother

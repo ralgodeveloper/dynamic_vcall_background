@@ -53,7 +53,7 @@ class VirtualCameraSink(FrameSink):
 class PreviewSink(FrameSink):
     """cv2.imshow preview window. Press q / ESC to stop."""
 
-    def __init__(self, window: str = "dzb"):
+    def __init__(self, window: str = "dvcb"):
         self.window = window
         self.closed = False
 

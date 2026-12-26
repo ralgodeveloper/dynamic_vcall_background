@@ -3,9 +3,9 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "dzb"
+name = "dynamic_vcall_background"
 version = "0.1.0"
-description = "Dynamic Zoom background: person-matte-aware overlay pipeline"
+description = "Dynamic video-call background: person-matte-aware overlay pipeline"
 requires-python = ">=3.10"
 dependencies = [
     "numpy",
@@ -22,7 +22,7 @@ rvm-directml = ["onnxruntime-directml"]  # Windows, any DX12 GPU, no CUDA needed
 rvm-cpu = ["onnxruntime"]                # CPU only (slow)
 
 [project.scripts]
-dzb = "dzb.app:main"
+dvcb = "dvcb.app:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
