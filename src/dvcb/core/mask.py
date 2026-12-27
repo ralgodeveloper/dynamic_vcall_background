@@ -35,8 +35,10 @@ class PersonMask:
     def heightfield(self) -> np.ndarray:
         """Per-column topmost y of the silhouette, shape (W,).
 
-        NaN for columns with no person. This is what the coin physics uses as
-        static ground (see features/coin_rain/physics.py).
+        NaN for columns with no person. A 1-D profile, so it cannot describe
+        a raised arm, the gap between arm and torso, or any underside;
+        coin_rain uses the closed outline of the matte instead (see
+        features/coin_rain/physics.py).
         """
         b = self.binary()
         has = b.any(axis=0)
