@@ -25,13 +25,21 @@ engine reports contacts every step (pre_solve), so:
   the person;
 * the surface is slippery, so a coin resting on a shoulder keeps sliding under
   gravity and rolls off the edge;
-* the moment it leaves the silhouette - it is airborne again - it resumes
+* once it has really left the silhouette - it is airborne again - it resumes
   tumbling and drops back behind the person.
 
 The old behaviour set a sticky `settled` flag on the FIRST contact: a coin that
 merely grazed the shoulder mid-fall stopped tumbling and was promoted to the
 front layer for the rest of its life, i.e. it popped in front of the body while
 still in the air.
+
+Contact HYSTERESIS (`release_delay`): the matte is re-segmented every frame, so
+a coin resting on the shoulder loses contact for a frame whenever the outline
+jitters under it. Reacting to that literally made a resting coin flip to
+edge-on and back several times a second - the flicker the live camera showed
+(286 front/behind toggles in 212 frames). A coin therefore counts as "lying" for
+`release_delay` seconds after its last real contact; only a gap longer than
+that ends the lying state.
 
 Coordinate system is screen pixels (y grows downward), so gravity is positive.
 """
@@ -65,12 +73,15 @@ class Coin:
     layer: Layer = Layer.BEHIND
     touching: bool = False        # in contact with the person THIS step
     touching_prev: bool = False   # contact state one step ago (edge detection)
+    lying: bool = False           # touching, or within release_delay of touching
+    since_contact: float = 0.0    # seconds since the last touching step
     flip: float = 0.0             # tumble phase (radians), drives the projected squash
     flip_axis: float = 0.0        # orientation of the tumble axis (radians)
     spin: float = 0.0             # d(flip)/dt in rad/s
     precess: float = 0.0          # d(flip_axis)/dt in rad/s
     spin_hold: float = 0.0        # tumble speed remembered while lying flat
     precess_hold: float = 0.0
+    flip_target: float = 0.0      # nearest face-on pose, chosen at landing
     variant: int = 0              # which baked face/size/light variant to draw
     z: float = 0.5                # depth 0..1 (1 = nearest the camera)
 
@@ -90,7 +101,8 @@ class CoinWorld:
                  spin_rate: float = 14.0, spin_jitter: float = 6.0,
                  precession: float = 0.9, settle_rate: float = 18.0,
                  radius_jitter: float = 0.18, variants: int = 6,
-                 surface_friction: float = 0.18):
+                 surface_friction: float = 0.18,
+                 release_delay: float = 0.15):
         import pymunk
 
         self._pymunk = pymunk
@@ -110,11 +122,15 @@ class CoinWorld:
         self.radius_jitter = float(min(max(radius_jitter, 0.0), 0.6))
         self.variants = int(max(1, variants))
         self.surface_friction = float(surface_friction)
+        self.release_delay = max(0.0, float(release_delay))
 
         # contour simplification, in pixels
         self.contour_eps = 1.2
         self.min_contour_area = 120.0
         self.min_edge = 2.0
+        # rebuild the static outline only if a vertex moved more than this
+        self.geometry_eps = 1.5
+        self._outline: list[np.ndarray] = []
 
         self.space = pymunk.Space()
         self.space.gravity = (0.0, self.gravity)
@@ -148,22 +164,33 @@ class CoinWorld:
 
     # ------------------------------------------------------------ geometry
     def set_body_geometry(self, mask: PersonMask) -> None:
-        """Rebuild the static collision outline from the person matte."""
+        """Rebuild the static collision outline from the person matte.
+
+        Skipped when no vertex of the simplified outline moved more than
+        `geometry_eps`: the matte is re-segmented every frame and a pixel of
+        jitter is not worth tearing down every contact the coins hold.
+        """
+        contours, _ = cv2.findContours(mask.binary(), cv2.RETR_EXTERNAL,
+                                       cv2.CHAIN_APPROX_SIMPLE)
+        outlines: list[np.ndarray] = []
+        for cnt in contours:
+            if cv2.contourArea(cnt) < self.min_contour_area:
+                continue
+            poly = cv2.approxPolyDP(cnt, self.contour_eps, True).reshape(-1, 2)
+            if len(poly) >= 3:
+                outlines.append(poly.astype(np.float32))
+        if self._same_outline(outlines):
+            return
+        self._outline = outlines
+
         for s in self._static:
             self.space.remove(s)
         self._static.clear()
         self._polygons.clear()
 
-        contours, _ = cv2.findContours(mask.binary(), cv2.RETR_EXTERNAL,
-                                       cv2.CHAIN_APPROX_SIMPLE)
         pymunk = self._pymunk
-        for cnt in contours:
-            if cv2.contourArea(cnt) < self.min_contour_area:
-                continue
-            poly = cv2.approxPolyDP(cnt, self.contour_eps, True).reshape(-1, 2)
-            if len(poly) < 3:
-                continue
-            self._polygons.append(poly.astype(np.float32).reshape(-1, 1, 2))
+        for poly in outlines:
+            self._polygons.append(poly.reshape(-1, 1, 2))
             pts = [(float(p[0]), float(p[1])) for p in poly]
             for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1]):
                 if math.hypot(x2 - x1, y2 - y1) < self.min_edge:
@@ -174,6 +201,17 @@ class CoinWorld:
                 seg.collision_type = BODY_TYPE
                 self.space.add(seg)
                 self._static.append(seg)
+
+    def _same_outline(self, outlines: list[np.ndarray]) -> bool:
+        if len(outlines) != len(self._outline):
+            return False
+        eps = self.geometry_eps
+        for new, old in zip(outlines, self._outline):
+            if new.shape != old.shape:
+                return False
+            if float(np.abs(new - old).max()) > eps:
+                return False
+        return True
 
     def _inside_depth(self, x: float, y: float) -> float:
         """Signed distance to the silhouette; >0 means inside the person."""
@@ -223,27 +261,37 @@ class CoinWorld:
 
         for coin in list(self._coins):
             touching = coin.touching
-            if touching:
-                if not coin.touching_prev:
+            coin.since_contact = 0.0 if touching else coin.since_contact + dt
+            # hysteresis: the matte jitters every frame, so a resting coin
+            # loses contact for a frame at a time; it stays flat until the gap
+            # is longer than release_delay
+            lying = touching or coin.since_contact <= self.release_delay
+
+            if lying:
+                if not coin.lying:
                     # landed: remember the tumble while the face is held still
                     coin.spin_hold = coin.spin
                     coin.precess_hold = coin.precess
+                    # pick the face-on pose ONCE: recomputing round(flip/pi)
+                    # every step lets the target jump between 0 and pi while
+                    # the coin is still easing, and it never settles
+                    coin.flip_target = round(coin.flip / math.pi) * math.pi
                 coin.spin = 0.0
                 coin.precess = 0.0
                 # lying flat = sliding; a disc does not roll like a wheel
                 coin.body.angular_velocity = 0.0
-                target = round(coin.flip / math.pi) * math.pi
-                coin.flip += (target - coin.flip) * min(1.0, self.settle_rate * dt)
+                coin.flip += (coin.flip_target - coin.flip) * min(1.0, self.settle_rate * dt)
                 coin.layer = Layer.FRONT
             else:
-                if coin.touching_prev:
-                    # rolled off the edge: tumble again, back behind the person
+                if coin.lying:
+                    # really rolled off the edge: tumble again, drop behind
                     coin.spin = coin.spin_hold
                     coin.precess = coin.precess_hold
                     coin.layer = Layer.BEHIND
                 coin.flip += coin.spin * dt
                 coin.flip_axis += coin.precess * dt
 
+            coin.lying = lying
             coin.touching_prev = touching
             coin.angle = coin.body.angle
 
@@ -251,9 +299,10 @@ class CoinWorld:
             margin = coin.radius * 4
             if y > self.height + margin or x < -margin or x > self.width + margin:
                 self._remove(coin)
-            elif self._inside_depth(x, y) > coin.radius * 0.35:
+            elif not touching and self._inside_depth(x, y) > coin.radius * 0.6:
                 # the person moved over an airborne coin -> swallow it instead
-                # of letting it float inside the silhouette
+                # of letting it float inside the silhouette (a touching coin is
+                # at the boundary by definition, so it is never swallowed)
                 self._remove(coin)
 
     def _remove(self, coin: Coin) -> None:

@@ -98,14 +98,66 @@ def test_coin_lies_flat_while_touching_then_tumbles_again_after_leaving():
     assert abs(math.cos(coin.flip)) > 0.99, "a touching coin must lie face-on"
     assert coin.spin == 0.0 and coin.body.angular_velocity == 0.0
 
-    # the person moves away: the coin is airborne again
+    # the person moves away: the coin is briefly still lying (hysteresis hides
+    # the 1-frame contact gaps a jittering matte produces), then it tumbles
     empty = PersonMask(np.zeros((H, W), np.float32))
-    for _ in range(4):
+    for _ in range(3):                      # 50 ms gap < release_delay (150 ms)
         world.set_body_geometry(empty)
         world.step(DT)
     assert not coin.touching
-    assert coin.layer is Layer.BEHIND, "must drop back behind the person on release"
+    assert coin.lying and coin.layer is Layer.FRONT, (
+        "a short contact gap must not make a resting coin flicker to behind")
+    assert abs(math.cos(coin.flip)) > 0.99, "still flat during the grace period"
+
+    for _ in range(int(0.3 / DT)):
+        world.set_body_geometry(empty)
+        world.step(DT)
+    assert not coin.lying
+    assert coin.layer is Layer.BEHIND, "must drop back behind the person once really gone"
     assert abs(coin.spin) > 1.0, "tumble must resume"
+
+
+def test_one_frame_contact_gaps_do_not_make_a_resting_coin_tumble():
+    """Live-camera regression: the matte jitters every frame, so a coin on the
+    shoulder loses contact for a frame at a time. Before hysteresis that made
+    it flip edge-on and back several times a second."""
+    a = np.zeros((H, W), np.float32)
+    a[120:240, 40:280] = 1.0
+    shelf = PersonMask(a)
+    empty = PersonMask(np.zeros((H, W), np.float32))
+    shifted = np.zeros((H, W), np.float32)
+    shifted[122:240, 40:280] = 1.0          # outline moved 2 px
+    shelf2 = PersonMask(shifted)
+
+    world = _world()
+    coin = _one_coin(world)
+    coin.body.position = (160, 60)
+    coin.flip = 1.2
+    coin.spin = 14.0
+
+    for _ in range(int(1.0 / DT)):          # let it land
+        world.set_body_geometry(shelf)
+        world.step(DT)
+        if coin.touching:
+            break
+    assert coin.touching
+
+    for _ in range(int(0.25 / DT)):         # settle flat first
+        world.set_body_geometry(shelf)
+        world.step(DT)
+    assert abs(math.cos(coin.flip)) > 0.99
+
+    toggles = 0
+    for i in range(int(1.0 / DT)):
+        # the matte flickers: contact disappears for single frames
+        world.set_body_geometry(empty if i % 2 else shelf2)
+        world.step(DT)
+        if not coin.lying:
+            toggles += 1
+        assert coin.layer is Layer.FRONT
+        assert abs(math.cos(coin.flip)) > 0.98, "must stay face-on through the flicker"
+        assert coin.spin == 0.0
+    assert toggles == 0
 
 
 def test_front_layer_only_while_touching():
@@ -125,7 +177,9 @@ def test_front_layer_only_while_touching():
         for c in world.coins():
             if c.layer is Layer.FRONT:
                 seen_front += 1
-                assert c.touching, "FRONT without contact = the pop bug is back"
+                assert c.lying, "FRONT without contact = the pop bug is back"
+                assert c.since_contact <= world.release_delay + 1e-9, \
+                    "FRONT long after the last contact = the latch is back"
     assert seen_front > 0, "coins should land on the head/shoulders at some point"
 
 
