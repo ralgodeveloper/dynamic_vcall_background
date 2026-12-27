@@ -149,16 +149,29 @@ class RVMSegmenter(Segmenter):
         self.model_path = model_path
         self.downsample = float(downsample)
         self.device = device
+        self._ep_name = ep
+        self._sess: Any = None
+        self._io: Any = None
+        self._shape: tuple[int, int] | None = None
+        self._open()
 
+    def _open(self) -> None:
+        """(Re)create the session.
+
+        RVM's recurrent states are shaped after the input resolution, so a
+        different frame size needs a fresh session (the EP caches the shapes).
+        """
+        ort = self._ort
         so = ort.SessionOptions()
         so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-        if ep == "DmlExecutionProvider":
+        so.log_severity_level = 3
+        if self._ep_name == "DmlExecutionProvider":
             # DirectML cannot use the memory-pattern cache or parallel execution.
             so.enable_mem_pattern = False
             so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
-        providers = (["CPUExecutionProvider"] if ep == "CPUExecutionProvider"
-                     else [(ep, {"device_id": 0}), "CPUExecutionProvider"])
-        self._sess: Any = ort.InferenceSession(model_path, sess_options=so, providers=providers)
+        providers = (["CPUExecutionProvider"] if self._ep_name == "CPUExecutionProvider"
+                     else [(self._ep_name, {"device_id": 0}), "CPUExecutionProvider"])
+        self._sess = ort.InferenceSession(self.model_path, sess_options=so, providers=providers)
         self._ep = self._sess.get_providers()[0]
 
         self._in_dtype = {
@@ -172,15 +185,23 @@ class RVMSegmenter(Segmenter):
             raise RuntimeError(
                 f"unexpected RVM model I/O: in={sorted(self._in_dtype)} out={sorted(self._out_names)}"
             )
+        # Only alpha + the next recurrent states are read back: copying the
+        # 3-channel foreground out of the GPU costs ~7 ms/frame on DirectML.
+        self._fetch = ["pha"] + [f"{s}o" for s in self._STATES]
 
         self._states = {
             f"{s}i": np.zeros((1, 1, 1, 1), self._in_dtype[f"{s}i"]) for s in self._STATES
         }
         # EP-backed runs go through IOBinding (DirectML requires it).
-        self._io = self._sess.io_binding() if ep != "CPUExecutionProvider" else None
+        self._io = self._sess.io_binding() if self._ep_name != "CPUExecutionProvider" else None
+        self._shape = None
 
     def infer(self, bgr: np.ndarray) -> PersonMask:
         h, w = bgr.shape[:2]
+        if self._shape is not None and self._shape != (h, w):
+            self._open()
+        self._shape = (h, w)
+
         rh, rw = _round32(h), _round32(w)
         img = bgr if (rh, rw) == (h, w) else cv2.resize(bgr, (rw, rh), interpolation=cv2.INTER_LINEAR)
         rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
@@ -195,12 +216,12 @@ class RVMSegmenter(Segmenter):
             io = self._io
             for name, arr in feeds.items():
                 io.bind_cpu_input(name, arr)
-            for name in self._out_names:
+            for name in self._fetch:
                 io.bind_output(name)
             self._sess.run_with_iobinding(io)
-            outs = dict(zip(self._out_names, io.copy_outputs_to_cpu()))
+            outs = dict(zip(self._fetch, io.copy_outputs_to_cpu()))
         else:
-            outs = dict(zip(self._out_names, self._sess.run(None, feeds)))
+            outs = dict(zip(self._fetch, self._sess.run(self._fetch, feeds)))
 
         for s in self._STATES:
             self._states[f"{s}i"] = np.ascontiguousarray(
