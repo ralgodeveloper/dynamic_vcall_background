@@ -1,4 +1,4 @@
-"""Coin rendering: per-coin variant, depth, contact shadow, milled edge.
+"""Coin rendering: per-coin variant, depth, milled edge.
 
 Tier 1 + 2 built a tumble you can see and a metal you can read. Both were
 properties of ONE pair of sprites, so a dense rain was a grid of identical
@@ -12,8 +12,6 @@ Tier 3 - every coin is now a slightly different object:
   * size       the coin's own radius drives the transform (physics varies it);
   * depth      z in 0..1 -> a little scale + a little darkening, and the effect
                draws far coins first;
-  * shadow     a soft contact shadow offset away from the light, which is what
-               makes a coin sitting on a shoulder read as being ON the shirt;
   * edge       a coin turned past edge-on shows a milled rim sprite (capsule
                with reeding and a specular streak) instead of a squashed face.
 
@@ -69,8 +67,6 @@ class CoinRenderer:
         Face colour in RGB.
     variants : int
         How many baked coin "types" to choose from.
-    shadow : float
-        Contact-shadow strength, 0 disables it.
     depth_shade : float
         How much a far coin (z=0) is darkened relative to a near one (z=1).
     """
@@ -80,7 +76,7 @@ class CoinRenderer:
                  glint: float = 0.35, gamma_correct: bool = False,
                  dome: float = 0.3,
                  base_rgb: tuple[float, float, float] = (232, 168, 62),
-                 variants: int = 6, shadow: float = 0.45,
+                 variants: int = 6,
                  depth_shade: float = 0.18, edge_highlight: float = 0.6):
         self.radius = max(2.0, float(radius))
         self.thickness = float(min(max(thickness, 0.02), 0.6))
@@ -91,7 +87,6 @@ class CoinRenderer:
         self.dome = float(min(max(dome, 0.0), 1.0))
         self.base_rgb = tuple(float(c) for c in base_rgb)
         self.variants = int(max(1, variants))
-        self.shadow = float(min(max(shadow, 0.0), 1.0))
         self.depth_shade = float(min(max(depth_shade, 0.0), 0.8))
         self.edge_highlight = float(max(0.0, edge_highlight))
 
@@ -102,7 +97,6 @@ class CoinRenderer:
 
         self._tables = [self._bake_variant(k) for k in range(self.variants)]
         self._edge = self._bake_edge()
-        self._shadow = self._bake_shadow()
 
     # ----------------------------------------------------------------- bake
     def _bake_face(self, bgr, face: str, light: np.ndarray, rot: float) -> dict:
@@ -216,15 +210,6 @@ class CoinRenderer:
         a = cv2.resize(cov, (tw, tw), interpolation=cv2.INTER_AREA)
         return {"bgra": np.ascontiguousarray(np.clip(np.dstack([pm, a * 255.0]), 0.0, 255.0).astype(np.uint8)),
                 "glint": None}
-
-    def _bake_shadow(self) -> np.ndarray:
-        n = max(8, self._sprite_px)
-        yy, xx = np.mgrid[0:n, 0:n].astype(np.float32)
-        c = (n - 1) * 0.5
-        ux = (xx - c) / (n * 0.5)
-        uy = (yy - c) / (n * 0.5)
-        a = np.clip(1.0 - np.hypot(ux, uy), 0.0, 1.0) ** 1.7
-        return (a * 255.0).astype(np.uint8)
 
     @staticmethod
     def _emblem(ux, uy, rad, face: str, rot: float = 0.0) -> np.ndarray:
@@ -361,23 +346,6 @@ class CoinRenderer:
             g = np.clip(g.astype(np.float32) * shade, 0.0, 255.0).astype(np.uint8)
         cv2.add(dst, cv2.cvtColor(g, cv2.COLOR_GRAY2BGR), dst)
 
-    def _draw_shadow(self, frame: np.ndarray, x: float, y: float,
-                     radius: float, depth: float) -> None:
-        scale = (radius * 1.55 * depth) / (self._shadow.shape[0] * 0.5)
-        ox = -_LIGHT[0] * radius * 0.55 * depth
-        oy = -_LIGHT[1] * radius * 0.55 * depth
-        A = np.array([[scale, 0.0], [0.0, scale]], dtype=np.float64)
-        patch, x0, y0 = self._warp(self._shadow, A, x + ox, y + oy)
-        if patch is None:
-            return
-        roi = self._roi(frame.shape, patch, x0, y0)
-        if roi is None:
-            return
-        ys, xs, pys, pxs = roi
-        a = patch[pys, pxs].astype(np.float32) * (self.shadow / 255.0)
-        dst = frame[ys, xs]
-        dst[:] = (dst.astype(np.float32) * (1.0 - a[..., None])).astype(np.uint8)
-
     # ----------------------------------------------------------------- draw
     def draw(self, frame: np.ndarray, x: float, y: float,
              angle: float = 0.0, flip: float = 0.0, flip_axis: float = 0.0,
@@ -388,8 +356,6 @@ class CoinRenderer:
         depth = 0.86 + 0.28 * z
         shade = 1.0 - self.depth_shade * (1.0 - z)
 
-        if self.shadow > 0.0:
-            self._draw_shadow(frame, x, y, r, depth)
 
         if abs(math.cos(flip)) <= self.thickness:
             sprite = self._edge

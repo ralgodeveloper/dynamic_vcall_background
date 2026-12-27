@@ -13,7 +13,6 @@ All knobs are optional and overridable from the CLI as
   specular / rim_light      lighting strength on the baked coin faces
   glint                     additive highlight bleed (0 = off)
   variants                  how many baked coin types (light/tint/emblem)
-  shadow                    contact-shadow strength under each coin (0 = off)
   depth_shade               how much far coins are darkened
   radius_jitter             per-coin size variation, fraction of coin_radius
   surface_friction          how slippery the person is (low = slides off)
@@ -71,7 +70,6 @@ DEFAULTS = {
     # --- Tier 3: every coin is its own object
     "variants": 6,           # baked faces: light azimuth / tint / emblem rotation
     "radius_jitter": 0.18,   # +/-18% radius per coin
-    "shadow": 0.45,          # contact shadow strength (0 = off)
     "depth_shade": 0.18,     # far coins are up to 18% darker
     # accurate linear-light blending costs ~4.7x the blit time and only shows on
     # the 1-2px antialiased rim, so it is opt-in (--opt coin_rain.gamma_correct=true)
@@ -123,7 +121,6 @@ class CoinRainEffect(Effect):
             dome=float(c["dome"]),
             gamma_correct=_as_bool(c["gamma_correct"]),
             variants=variants,
-            shadow=float(c["shadow"]),
             depth_shade=float(c["depth_shade"]),
         )
 

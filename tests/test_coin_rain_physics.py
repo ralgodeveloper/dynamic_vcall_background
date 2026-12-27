@@ -404,5 +404,6 @@ def test_renderer_bakes_distinct_variants_and_an_edge_sprite():
     frame = np.full((120, 200, 3), 128, np.uint8)
     r.draw(frame, 100, 60, flip=0.0, variant=0, radius=14, z=1.0)
     assert frame.max() > 140, "coin must be drawn bright"
-    # the contact shadow darkens pixels the coin itself does not cover
-    assert frame.min() < 115, "no contact shadow found"
+    # no shadow layer: ambient pixels stay untouched
+    corner = frame[0:10, 0:10]
+    assert corner.min() == 128 and corner.max() == 128, "coin draw must not shade the background"
