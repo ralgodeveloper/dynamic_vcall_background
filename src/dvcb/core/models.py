@@ -12,12 +12,6 @@ from pathlib import Path
 
 # Verified upstream URLs (2026-12). Add entries here for new assets.
 MODELS = {
-    "rvm_mobilenetv3_fp16": {
-        "url": "https://github.com/PeterL1n/RobustVideoMatting/releases/download/v1.0.0/rvm_mobilenetv3_fp16.onnx",
-        "filename": "rvm_mobilenetv3_fp16.onnx",
-        "sha256": None,  # not pinned upstream; size-only check
-        "size_hint": 7_160_000,
-    },
     "mediapipe_selfie": {
         "url": "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite",
         "filename": "selfie_segmenter.tflite",

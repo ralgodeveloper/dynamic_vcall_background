@@ -1,7 +1,7 @@
 """PersonMask: the feature-facing view of segmentation.
 
-A feature must depend only on this class, never on the segmentation backend
-(RVM / MediaPipe / ...) that produced the alpha matte.
+A feature must depend only on this class, never on the segmentation
+implementation (MediaPipe) that produced the alpha matte.
 """
 from __future__ import annotations
 

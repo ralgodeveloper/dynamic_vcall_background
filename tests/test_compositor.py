@@ -103,10 +103,11 @@ def test_front_layer_is_drawn_after_the_person():
     assert out.min() == 250, "render_front must draw over the person"
 
 
-def test_background_blur_is_the_cli_default_and_matches_a_full_gaussian():
+def test_background_defaults_to_keep_and_blur_matches_a_full_gaussian():
     from dvcb.app import build_parser
 
-    assert build_parser().parse_args([]).background == "blur"
+    args = build_parser().parse_args([])
+    assert args.background == "keep" and args.blur_sigma == 5.0
 
     yy, xx = np.mgrid[0:240, 0:320].astype(np.float32)
     img = np.dstack([xx * 0.8, yy * 1.0, (xx + yy) * 0.5])

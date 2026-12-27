@@ -14,7 +14,7 @@ Zoom sees an ordinary webcam.
 
     FrameSource      (capture.py)      webcam -> BGR frame
         |
-    Segmenter        (segmentation.py) BGR -> PersonMask   [swappable backend]
+    Segmenter        (segmentation.py) BGR -> PersonMask   [MediaPipe]
         |
     MaskSmoother     (mask.py)         EMA to remove frame-to-frame jitter
         |
@@ -86,7 +86,7 @@ No core file changes.
 
 ## Real-time budget (720p30 -> 33 ms/frame)
 
-    capture + segmentation (RVM fp16, CUDA)   8-12 ms
+    capture + segmentation (MediaPipe, CPU)  14-26 ms
     mask smoothing + geometry                 3-5  ms
     effect update (physics, ~100 coins)       1-3  ms
     render + composite                        5-10 ms
@@ -100,7 +100,7 @@ Rules that protect it:
 - **Decouple the output clock.** A dedicated output thread pushes the latest
   completed frame on a steady cadence, so a physics/segmentation hiccup does
   not turn into Zoom stutter.
-- **Downscale before matting.** Run the matte at 0.25-0.5 downsample; mask
+- **The matte dominates the budget.** It is the one stage worth optimising; mask
   resolution barely affects physics quality but dominates cost.
 
 ## Virtual camera choice

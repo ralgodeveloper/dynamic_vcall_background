@@ -4,7 +4,7 @@ This is the ONLY module that imports both dvcb.core and dvcb.features. It parses
 the command line, builds the stages, resolves effects by name, and runs.
 
     python -m dvcb --preview
-    python -m dvcb --output virtualcam --backend rvm --device cuda
+    python -m dvcb --output virtualcam --background blur --blur-sigma 5
     python -m dvcb --effects coin_rain --opt coin_rain.spawn_rate=10
     python -m dvcb doctor
 """
@@ -52,12 +52,6 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--capture-backend", default="auto",
                    choices=["auto", "dshow", "msmf"])
 
-    p.add_argument("--backend", default="mediapipe", choices=["mediapipe", "rvm"],
-                   help="segmentation backend (default: mediapipe)")
-    p.add_argument("--device", default="cuda", choices=["cuda", "directml", "cpu"],
-                   help="RVM device provider (used with --backend rvm)")
-    p.add_argument("--downsample", type=float, default=0.25,
-                   help="RVM downsample ratio")
     p.add_argument("--smoothing", type=float, default=0.5,
                    help="alpha-matte EMA smoothing, 0-1")
 
@@ -73,11 +67,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--vcam-device", default=None,
                    help="virtual camera device name (default: driver-specific)")
 
-    p.add_argument("--background", default="blur",
+    p.add_argument("--background", default="keep",
                    choices=["keep", "blur", "replace"],
-                   help="background mode (default: blur)")
+                   help="background mode (default: keep)")
     p.add_argument("--background-image", default=None)
-    p.add_argument("--blur-sigma", type=float, default=21.0)
+    p.add_argument("--blur-sigma", type=float, default=5.0)
 
     p.add_argument("--effects", default=None,
                    help="comma list of effect names to enable (default: all registered)")
@@ -99,10 +93,7 @@ def build_cfg(args) -> dict:
         "models": {"dir": args.models_dir,
                    "auto_download": not args.no_auto_download},
         "segmentation": {
-            "backend": args.backend,
             "smoothing": args.smoothing,
-            "rvm": {"model_path": None, "model": "rvm_mobilenetv3_fp16",
-                    "downsample": args.downsample, "device": args.device},
             "mediapipe": {"model_path": None, "model": "mediapipe_selfie"},
         },
         "output": {

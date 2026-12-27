@@ -1,12 +1,10 @@
-"""Preflight checks: backends importable, GPU present, virtual-camera driver
-installed, model files cached.  Run with:  python -m dvcb doctor
+"""Preflight checks: MediaPipe importable, virtual-camera driver installed,
+model files cached.  Run with:  python -m dvcb doctor
 """
 from __future__ import annotations
 
 import importlib.util
 import platform
-import shutil
-import subprocess
 import sys
 from pathlib import Path
 
@@ -18,43 +16,6 @@ def _has_module(name: str) -> bool:
         return importlib.util.find_spec(name) is not None
     except (ImportError, ValueError):
         return False
-
-
-def _onnx_providers() -> list[str]:
-    if not _has_module("onnxruntime"):
-        return []
-    try:
-        import onnxruntime as ort
-        return list(ort.get_available_providers())
-    except Exception:
-        return []
-
-
-def _gpu_names() -> list[str]:
-    """Best-effort GPU detection with no extra packages."""
-    names: list[str] = []
-    smi = shutil.which("nvidia-smi")
-    if smi:
-        try:
-            out = subprocess.run(
-                [smi, "--query-gpu=name", "--format=csv,noheader"],
-                capture_output=True, text=True, timeout=6,
-            )
-            names += [l.strip() for l in out.stdout.splitlines() if l.strip()]
-        except Exception:
-            pass
-    if not names and platform.system() == "Windows":
-        try:
-            out = subprocess.run(
-                ["powershell", "-NoProfile", "-Command",
-                 "Get-CimInstance Win32_VideoController | "
-                 "Select-Object -ExpandProperty Name"],
-                capture_output=True, text=True, timeout=10,
-            )
-            names += [l.strip() for l in out.stdout.splitlines() if l.strip()]
-        except Exception:
-            pass
-    return names
 
 
 def _probe_virtualcam() -> dict[str, tuple[bool, str]]:
@@ -96,31 +57,9 @@ def report(cfg: dict | None = None) -> int:
     print("== dvcb doctor ==")
     print(f"python {sys.version.split()[0]}  ({platform.system()})")
 
-    print("\n-- segmentation backends --")
+    print("\n-- person matte --")
     mp = _has_module("mediapipe")
-    print(f"  mediapipe           {'OK' if mp else 'MISSING  (default backend; run: pip install -e .)'}")
-    ort = _has_module("onnxruntime")
-    providers = _onnx_providers()
-    print(f"  onnxruntime (RVM)   {'OK' if ort else 'MISSING  (pip install -e .[rvm] or .[rvm-directml])'}")
-    if ort:
-        print(f"    providers: {providers}")
-
-    print("\n-- GPU --")
-    names = _gpu_names()
-    print("  detected: " + (", ".join(names) if names else "none (or could not be queried)"))
-    gpu_provider = any(p in providers for p in
-                       ("CUDAExecutionProvider", "DmlExecutionProvider"))
-    nvidia = any("nvidia" in n.lower() for n in names) or "CUDAExecutionProvider" in providers
-    has_gpu = bool(names) or gpu_provider
-    if not has_gpu:
-        print("  -> no GPU found; the default mediapipe backend is fine.")
-    elif ort and gpu_provider:
-        print("  -> GPU backend ready. Set segmentation.backend: rvm in config.")
-    elif nvidia:
-        print('  -> GPU found. Install RVM:  pip install -e ".[rvm]"  (CUDA toolkit)')
-        print('     or without CUDA:        pip install -e ".[rvm-directml]"')
-    else:
-        print('  -> non-NVIDIA GPU. Install:  pip install -e ".[rvm-directml]" (Windows DX12)')
+    print(f"  mediapipe           {'OK' if mp else 'MISSING  (run: pip install -e .)'}")
 
     print("\n-- virtual camera driver --")
     if not _has_module("pyvirtualcam"):
@@ -144,10 +83,8 @@ def report(cfg: dict | None = None) -> int:
         print(f"  {name:22s} {state}")
 
     print("\n-- next step --")
-    if not mp and not ort:
+    if not mp:
         print("  pip install -e .")
-    elif has_gpu and not (ort and gpu_provider):
-        print('  pip install -e ".[rvm]"  (or ".[rvm-directml]")')
     else:
-        print("  python -m dvcb --config config/default.yaml --preview")
+        print("  python -m dvcb --preview")
     return 0
