@@ -11,7 +11,6 @@ All knobs are optional and overridable from the CLI as
   precession                how fast the tumble axis wobbles
   thickness                 edge-on thickness as a fraction of the radius
   specular / rim_light      lighting strength on the baked coin faces
-  glint                     additive highlight bleed (0 = off)
   variants                  how many baked coin types (light/tint/emblem)
   depth_shade               how much far coins are darkened
   radius_jitter             per-coin size variation, fraction of coin_radius
@@ -65,7 +64,6 @@ DEFAULTS = {
     "thickness": 0.10,       # edge-on coin = 10% of its diameter tall
     "specular": 0.9,
     "rim_light": 0.6,
-    "glint": 0.35,
     "dome": 0.3,             # 0 = flat struck face, 1 = strongly ball-like
     # --- Tier 3: every coin is its own object
     "variants": 6,           # baked faces: light azimuth / tint / emblem rotation
@@ -117,7 +115,6 @@ class CoinRainEffect(Effect):
             thickness=float(c["thickness"]),
             specular=float(c["specular"]),
             rim_light=float(c["rim_light"]),
-            glint=float(c["glint"]),
             dome=float(c["dome"]),
             gamma_correct=_as_bool(c["gamma_correct"]),
             variants=variants,

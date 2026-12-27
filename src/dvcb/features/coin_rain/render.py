@@ -59,8 +59,6 @@ class CoinRenderer:
         0 = perfectly flat face (a struck coin), 1 = strong ball-like dome.
     specular, rim_light : float
         Strength of the specular lobe and the rim light.
-    glint : float
-        Additive highlight bleed, 0..1. 0 disables the extra layer entirely.
     gamma_correct : bool
         Blend in linear light instead of raw sRGB values (accurate, ~4.7x cost).
     base_rgb : tuple
@@ -73,7 +71,7 @@ class CoinRenderer:
 
     def __init__(self, radius: float = 22, thickness: float = 0.10,
                  specular: float = 0.9, rim_light: float = 0.6,
-                 glint: float = 0.35, gamma_correct: bool = False,
+                 gamma_correct: bool = False,
                  dome: float = 0.3,
                  base_rgb: tuple[float, float, float] = (232, 168, 62),
                  variants: int = 6,
@@ -82,7 +80,6 @@ class CoinRenderer:
         self.thickness = float(min(max(thickness, 0.02), 0.6))
         self.specular = float(max(0.0, specular))
         self.rim_light = float(max(0.0, rim_light))
-        self.glint = float(min(max(glint, 0.0), 1.0))
         self.gamma_correct = bool(gamma_correct)
         self.dome = float(min(max(dome, 0.0), 1.0))
         self.base_rgb = tuple(float(c) for c in base_rgb)
@@ -100,7 +97,7 @@ class CoinRenderer:
 
     # ----------------------------------------------------------------- bake
     def _bake_face(self, bgr, face: str, light: np.ndarray, rot: float) -> dict:
-        """Render one coin face: premultiplied BGRA + additive glint layer."""
+        """Render one coin face: premultiplied BGRA."""
         R = self._sprite_r
         n = int(round(2.0 * R * _SS))
         n += n % 2
@@ -149,16 +146,7 @@ class CoinRenderer:
         a = cv2.resize(alpha, (tw, tw), interpolation=cv2.INTER_AREA)
         bgra = np.ascontiguousarray(np.clip(np.dstack([pm, a * 255.0]), 0.0, 255.0).astype(np.uint8))
 
-        glint = None
-        if self.glint > 0.0:
-            g = (spec * self.specular).astype(np.float32)
-            mask = np.clip((g - 0.12) / 0.88, 0.0, 1.0) ** 0.75 * self.glint * 1.9
-            # never leak past the rim: spec is defined over the whole square,
-            # and an unmasked glint leaves a visible square halo around a coin
-            mask *= np.clip((1.12 - rad) * 5.0, 0.0, 1.0)
-            g_ds = cv2.resize(np.clip(mask, 0.0, 1.0), (tw, tw), interpolation=cv2.INTER_AREA)
-            glint = np.clip(g_ds * 255.0, 0.0, 255.0).astype(np.uint8)
-        return {"bgra": bgra, "glint": glint}
+        return {"bgra": bgra}
 
     def _bake_variant(self, k: int) -> dict:
         """One coin 'type': light azimuth, metal tint and emblem rotation."""
@@ -208,8 +196,7 @@ class CoinRenderer:
         tw = self._sprite_px
         pm = cv2.resize(col * cov[..., None], (tw, tw), interpolation=cv2.INTER_AREA)
         a = cv2.resize(cov, (tw, tw), interpolation=cv2.INTER_AREA)
-        return {"bgra": np.ascontiguousarray(np.clip(np.dstack([pm, a * 255.0]), 0.0, 255.0).astype(np.uint8)),
-                "glint": None}
+        return {"bgra": np.ascontiguousarray(np.clip(np.dstack([pm, a * 255.0]), 0.0, 255.0).astype(np.uint8))}
 
     @staticmethod
     def _emblem(ux, uy, rad, face: str, rot: float = 0.0) -> np.ndarray:
@@ -331,21 +318,6 @@ class CoinRenderer:
         out = src_lin + (dst_lin * (255 - ai)) // 255
         dst[:] = _L2S[np.clip(out, 0, 65535).astype(np.uint16)]
 
-    def _add_glint(self, frame: np.ndarray, glint: np.ndarray, x0: int, y0: int,
-                   shade: float = 1.0) -> None:
-        """Additive highlight pass. Saturates to white, which is the point."""
-        roi = self._roi(frame.shape, glint, x0, y0)
-        if roi is None:
-            return
-        ys, xs, pys, pxs = roi
-        g = glint[pys, pxs]
-        if not g.any():
-            return
-        dst = frame[ys, xs]
-        if shade != 1.0:
-            g = np.clip(g.astype(np.float32) * shade, 0.0, 255.0).astype(np.uint8)
-        cv2.add(dst, cv2.cvtColor(g, cv2.COLOR_GRAY2BGR), dst)
-
     # ----------------------------------------------------------------- draw
     def draw(self, frame: np.ndarray, x: float, y: float,
              angle: float = 0.0, flip: float = 0.0, flip_axis: float = 0.0,
@@ -368,8 +340,3 @@ class CoinRenderer:
         patch, x0, y0 = self._warp(sprite["bgra"], A, x, y)
         if patch is not None:
             self._blit(frame, patch, x0, y0, shade)
-        glint = sprite.get("glint")
-        if glint is not None and self.glint > 0.0:
-            gp, gx0, gy0 = self._warp(glint, A, x, y)
-            if gp is not None:
-                self._add_glint(frame, gp, gx0, gy0, shade)
