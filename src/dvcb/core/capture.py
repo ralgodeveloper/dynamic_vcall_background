@@ -35,7 +35,7 @@ class WebcamSource(FrameSource):
     """cv2.VideoCapture wrapper."""
 
     def __init__(self, device: int = 0, width: int = 1280, height: int = 720,
-                 fps: float = 30.0, backend: str = "auto"):
+                 fps: float = 60.0, backend: str = "auto"):
         api = _resolve_backend(backend)
         cap = cv2.VideoCapture(device, api)
         if not cap.isOpened() and api != cv2.CAP_ANY:

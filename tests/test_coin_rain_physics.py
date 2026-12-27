@@ -1,0 +1,167 @@
+"""coin_rain physics: contour collision, per-frame contact, behaviour tests."""
+import math
+
+import numpy as np
+import pytest
+
+pymunk = pytest.importorskip("pymunk")
+cv2 = pytest.importorskip("cv2")
+
+from dvcb.core.mask import PersonMask
+from dvcb.features.coin_rain.physics import CoinWorld, Layer
+
+W, H = 320, 240
+DT = 1.0 / 60.0
+
+
+def _world(**kw) -> CoinWorld:
+    base = dict(radius=10, spawn_rate=0.0, max_coins=8, spin_rate=12.0)
+    base.update(kw)
+    return CoinWorld(W, H, **base)
+
+
+def _one_coin(world: CoinWorld, x: float = 160, y: float = 40):
+    world.spawn_rate = 1.0
+    world._acc = 1.0
+    world.spawn(DT)
+    world.spawn_rate = 0.0
+    return world.coins()[0]
+
+
+def test_outline_geometry_reaches_inside_a_concave_pocket():
+    """A roofed pocket is invisible to a per-column heightfield (every column
+    reports the roof) but must exist in the contour collision geometry."""
+    a = np.zeros((H, W), np.float32)
+    cv2.rectangle(a, (100, 90), (140, 100), 1.0, -1)    # roof / overhang
+    cv2.rectangle(a, (100, 90), (110, 170), 1.0, -1)    # left wall
+    cv2.rectangle(a, (180, 100), (190, 170), 1.0, -1)   # right wall
+    cv2.rectangle(a, (100, 160), (190, 170), 1.0, -1)   # floor
+    mask = PersonMask(a)
+
+    hf = mask.heightfield()
+    # over the roofed columns the heightfield can only report the roof: the
+    # pocket floor underneath is invisible to it
+    assert np.allclose(hf[115:140], 90.0), "heightfield over roofed columns"
+    assert np.allclose(hf[145:175], 160.0), "heightfield over the open side = floor"
+
+    world = _world(radius=9)
+    world.set_body_geometry(mask)
+    inner = [s for s in world._static
+             if s.a.y >= 158 and s.b.y >= 158 and 110 <= s.a.x <= 180 and 110 <= s.b.x <= 180]
+    assert inner, "the pocket floor must be part of the collision outline"
+
+
+def test_coin_rolls_into_the_pocket_instead_of_sitting_on_the_roof():
+    a = np.zeros((H, W), np.float32)
+    cv2.rectangle(a, (100, 90), (140, 100), 1.0, -1)
+    cv2.rectangle(a, (100, 90), (110, 170), 1.0, -1)
+    cv2.rectangle(a, (180, 100), (190, 170), 1.0, -1)
+    cv2.rectangle(a, (100, 160), (190, 170), 1.0, -1)
+    mask = PersonMask(a)
+
+    world = _world(radius=9)
+    coin = _one_coin(world, 160, 60)
+    # already inside the pocket, in the open side, rolling left under the roof
+    coin.body.position = (155, 120)
+    coin.body.velocity = (-110.0, 0.0)
+    for _ in range(int(2.0 / DT)):
+        world.set_body_geometry(mask)
+        world.step(DT)
+    assert world.coins(), "coin should still be alive"
+    c = world.coins()[0]
+    assert c.body.position.y > 130, (
+        f"coin ended at y={c.body.position.y:.0f}: a heightfield would hold it on the roof at y~81")
+    assert c.body.position.x < 150, "coin should have travelled under the overhang"
+
+
+def test_coin_lies_flat_while_touching_then_tumbles_again_after_leaving():
+    a = np.zeros((H, W), np.float32)
+    a[120:240, 40:280] = 1.0                      # a flat shoulder
+    mask = PersonMask(a)
+
+    world = _world()
+    coin = _one_coin(world)
+    coin.body.position = (160, 60)
+    coin.flip = 1.1
+    coin.spin = 12.0
+
+    for _ in range(int(1.0 / DT)):
+        world.set_body_geometry(mask)
+        world.step(DT)
+        if coin.touching:
+            break
+    assert coin.touching and coin.layer is Layer.FRONT
+
+    for _ in range(int(0.3 / DT)):
+        world.set_body_geometry(mask)
+        world.step(DT)
+    assert abs(math.cos(coin.flip)) > 0.99, "a touching coin must lie face-on"
+    assert coin.spin == 0.0 and coin.body.angular_velocity == 0.0
+
+    # the person moves away: the coin is airborne again
+    empty = PersonMask(np.zeros((H, W), np.float32))
+    for _ in range(4):
+        world.set_body_geometry(empty)
+        world.step(DT)
+    assert not coin.touching
+    assert coin.layer is Layer.BEHIND, "must drop back behind the person on release"
+    assert abs(coin.spin) > 1.0, "tumble must resume"
+
+
+def test_front_layer_only_while_touching():
+    """Regression: a sticky 'settled' flag used to promote a coin that merely
+    grazed the silhouette to the front layer mid-air."""
+    a = np.zeros((H, W), np.float32)
+    cv2.circle(a, (160, 90), 40, 1.0, -1)
+    cv2.fillPoly(a, [np.array([[60, 240], [110, 130], [210, 130], [260, 240]], np.int32)], 1.0)
+    mask = PersonMask(a)
+
+    world = _world(spawn_rate=20.0, max_coins=40)
+    seen_front = 0
+    for _ in range(int(2.5 / DT)):
+        world.set_body_geometry(mask)
+        world.spawn(DT)
+        world.step(DT)
+        for c in world.coins():
+            if c.layer is Layer.FRONT:
+                seen_front += 1
+                assert c.touching, "FRONT without contact = the pop bug is back"
+    assert seen_front > 0, "coins should land on the head/shoulders at some point"
+
+
+def test_coin_radius_varies_per_coin():
+    world = _world(radius=10, radius_jitter=0.18, spawn_rate=60.0, max_coins=60)
+    world._acc = 60.0
+    world.spawn(DT)
+    rs = [c.radius for c in world.coins()]
+    assert len(rs) > 10
+    assert min(rs) >= 8.2 - 1e-6 and max(rs) <= 11.8 + 1e-6
+    assert len(set(round(r, 4) for r in rs)) > 5, "radii should differ"
+
+
+def test_spawned_coins_get_variant_and_depth():
+    world = _world(variants=6, spawn_rate=60.0, max_coins=60)
+    world._acc = 60.0
+    world.spawn(DT)
+    coins = world.coins()
+    assert len({c.variant for c in coins}) > 1
+    assert all(0 <= c.variant < 6 for c in coins)
+    assert all(0.0 <= c.z <= 1.0 for c in coins)
+    assert len({round(c.z, 3) for c in coins}) > 5
+
+
+def test_renderer_bakes_distinct_variants_and_an_edge_sprite():
+    from dvcb.features.coin_rain.render import CoinRenderer
+
+    r = CoinRenderer(radius=14, variants=5)
+    faces = {t["heads"]["bgra"].tobytes() for t in r._tables}
+    assert len(faces) == 5, "each variant must be baked from a different light/tint/rotation"
+    # the edge sprite is a thin bar, not a disc
+    bx, by, bw, bh = cv2.boundingRect(r._edge["bgra"][..., 3])
+    assert bh < bw * 0.35, f"edge sprite bbox {bw}x{bh} is not bar-like"
+
+    frame = np.full((120, 200, 3), 128, np.uint8)
+    r.draw(frame, 100, 60, flip=0.0, variant=0, radius=14, z=1.0)
+    assert frame.max() > 140, "coin must be drawn bright"
+    # the contact shadow darkens pixels the coin itself does not cover
+    assert frame.min() < 115, "no contact shadow found"

@@ -52,9 +52,16 @@ Coins fall *behind* you but *land on* you, so naive ordering breaks:
 
 A feature may therefore draw into **both** layers and move an object between
 them at runtime. The coin feature renders falling coins in `render_behind` and
-flips a coin to `render_front` the moment it settles on the mask (a coin
-resting on your shoulder is physically touching your front surface, so drawing
-it over the person is correct).
+moves a coin to `render_front` only while it is *in contact* with the mask
+(a coin resting on your shoulder is physically touching your front surface, so
+drawing it over the person is correct). Contact is re-evaluated every step, so
+a coin that merely brushes the silhouette mid-fall keeps tumbling behind you
+and a coin that slides off goes back behind the person.
+
+The person silhouette handed to collision is the **outline** of the matte
+(`cv2.findContours` -> `approxPolyDP` -> a chain of `pymunk.Segment`), not a
+per-column heightfield: a heightfield is a function y = f(x) and cannot
+describe a raised arm, the gap between arm and torso, or any underside.
 
 ## Configuration: command line only
 

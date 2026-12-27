@@ -121,7 +121,7 @@ relative to the current directory (so the downloaded model cache stays put).
 | Flag | Default | Meaning |
 |---|---|---|
 | `--width` / `--height` | 1280 / 720 | frame size |
-| `--fps` | 30 | target frame rate |
+| `--fps` | 60 | target frame rate |
 | `--camera` | 0 | webcam index |
 | `--capture-backend` | auto | auto / dshow / msmf |
 | `--backend` | mediapipe | segmentation backend: mediapipe / rvm |

@@ -46,7 +46,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="dvcb", description="dynamic vcall background")
     p.add_argument("--width", type=int, default=1280)
     p.add_argument("--height", type=int, default=720)
-    p.add_argument("--fps", type=float, default=30.0)
+    p.add_argument("--fps", type=float, default=60.0)
 
     p.add_argument("--camera", type=int, default=0, help="webcam index")
     p.add_argument("--capture-backend", default="auto",
