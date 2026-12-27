@@ -95,7 +95,8 @@ def test_coin_lies_flat_while_touching_then_tumbles_again_after_leaving():
     for _ in range(int(0.3 / DT)):
         world.set_body_geometry(mask)
         world.step(DT)
-    assert abs(math.cos(coin.flip)) > 0.99, "a touching coin must lie face-on"
+    k = world.lie_flatness
+    assert abs(abs(math.cos(coin.flip)) - k) < 0.02, "a touching coin lies in the surface plane"
     assert coin.spin == 0.0 and coin.body.angular_velocity == 0.0
 
     # the person moves away: the coin is briefly still lying (hysteresis hides
@@ -107,7 +108,7 @@ def test_coin_lies_flat_while_touching_then_tumbles_again_after_leaving():
     assert not coin.touching
     assert coin.lying and coin.layer is Layer.FRONT, (
         "a short contact gap must not make a resting coin flicker to behind")
-    assert abs(math.cos(coin.flip)) > 0.99, "still flat during the grace period"
+    assert abs(abs(math.cos(coin.flip)) - k) < 0.02, "still lying during the grace period"
 
     for _ in range(int(0.3 / DT)):
         world.set_body_geometry(empty)
@@ -139,7 +140,7 @@ def test_a_hop_off_the_surface_keeps_the_coin_flat_while_it_is_still_at_the_body
     for _ in range(int(0.25 / DT)):
         world.set_body_geometry(shelf_at(120))
         world.step(DT)
-    assert coin.lying and abs(math.cos(coin.flip)) > 0.99
+    assert coin.lying and abs(abs(math.cos(coin.flip)) - world.lie_flatness) < 0.02
 
     # the surface drops 6 px under the coin: it is airborne, within 1.6 radii
     for _ in range(int(0.2 / DT)):
@@ -147,7 +148,7 @@ def test_a_hop_off_the_surface_keeps_the_coin_flat_while_it_is_still_at_the_body
         world.step(DT)
         assert coin.lying, "the hop must not end the lying state"
         assert coin.layer is Layer.FRONT
-        assert abs(math.cos(coin.flip)) > 0.99, "must stay flat through the hop"
+        assert abs(abs(math.cos(coin.flip)) - world.lie_flatness) < 0.02, "must stay lying through the hop"
         assert coin.spin == 0.0
 
     # now the body is gone: the coin is clear of the silhouette and tumbles
@@ -185,7 +186,7 @@ def test_one_frame_contact_gaps_do_not_make_a_resting_coin_tumble():
     for _ in range(int(0.25 / DT)):         # settle flat first
         world.set_body_geometry(shelf)
         world.step(DT)
-    assert abs(math.cos(coin.flip)) > 0.99
+    assert abs(abs(math.cos(coin.flip)) - world.lie_flatness) < 0.02
 
     toggles = 0
     for i in range(int(1.0 / DT)):
@@ -195,7 +196,7 @@ def test_one_frame_contact_gaps_do_not_make_a_resting_coin_tumble():
         if not coin.lying:
             toggles += 1
         assert coin.layer is Layer.FRONT
-        assert abs(math.cos(coin.flip)) > 0.98, "must stay face-on through the flicker"
+        assert abs(abs(math.cos(coin.flip)) - world.lie_flatness) < 0.03, "must stay lying through the flicker"
         assert coin.spin == 0.0
     assert toggles == 0
 
@@ -246,11 +247,11 @@ def test_a_lying_coin_records_the_surface_normal_it_rests_on():
         if coin.lying:
             break
     assert coin.lying
-    for _ in range(3):                    # let the pose ease in
+    for _ in range(20):                   # let the pose ease in (~settle_rate)
         world.set_body_geometry(box)
         world.step(DT)
     assert coin.ny < -0.95 and abs(coin.nx) < 0.2, f"top of a box should be an up normal, got {coin.nx, coin.ny}"
-    assert coin.lie_mix == 1.0, "the lying pose must be fully eased in"
+    assert abs(abs(math.cos(coin.flip)) - world.lie_flatness) < 0.02, "the lying pose must be eased in"
 
     nx, ny = world._outward_normal(295.0, 180.0, -5.0)   # beside the right flank
     assert nx > 0.9 and abs(ny) < 0.3, f"a flank normal should point sideways: {nx, ny}"
@@ -258,9 +259,9 @@ def test_a_lying_coin_records_the_surface_normal_it_rests_on():
     assert nx < -0.9
 
 
-def test_the_tumble_resumes_from_the_foreshortened_pose_not_face_on():
-    """Releasing a lying coin must not pop it from a thin ellipse to a full
-    circle: the tumble starts from the lying squash factor."""
+def test_the_tumble_carries_on_from_the_lying_pose_without_a_pop():
+    """A coin leaving the surface keeps its tumble phase: it must not pop
+    from the thin lying ellipse back to a face-on circle."""
     a = np.zeros((H, W), np.float32)
     a[120:240, 40:280] = 1.0
     box = PersonMask(a)

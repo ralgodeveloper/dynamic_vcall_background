@@ -20,9 +20,9 @@ Contact model
 Touching the person is a per-frame fact, not a one-way latch: the collision
 engine reports contacts every step (pre_solve), so:
 
-* while a coin touches the surface it LIES FLAT - its tumble eases to the
-  nearest face-on pose, the in-plane spin is frozen and it is drawn in front of
-  the person;
+* while a coin touches the surface it LIES ON IT - the disc is held in the
+  surface's plane (see "Lying flat" below), the in-plane spin is frozen and it
+  is drawn in front of the person;
 * the surface is slippery, so a coin resting on a shoulder keeps sliding under
   gravity and rolls off the edge;
 * once it has really left the silhouette - it is airborne again - it resumes
@@ -33,26 +33,33 @@ merely grazed the shoulder mid-fall stopped tumbling and was promoted to the
 front layer for the rest of its life, i.e. it popped in front of the body while
 still in the air.
 
-Lying flat is a POSE, not just "stop tumbling": a coin resting on a surface is
-seen at the surface's angle - a disc squashed along the local outward normal
-of the outline (a wide, thin ellipse on a shoulder top), never a face-on
-circle. `release_delay` and `proximity` keep that pose while the coin is at
-the body; `lie_mix` eases it in on landing and the tumble resumes from the
-same foreshortened pose so nothing pops.
+Lying flat
+----------
+A coin lying on a surface is seen at that surface's angle: the disc lies in the
+surface plane, so the camera sees it foreshortened - a wide, thin ellipse on a
+shoulder top, aligned with the slope. That is a POSE from the outline, not
+"stop tumbling": the tumble phase is eased to the angle whose squash is
+`lie_flatness`, and the squash axis is set to the outward normal of the nearest
+outline segment (`_outward_normal`). A coin that merely held its face to the
+camera read as a coin pasted on the lens, not one lying on a shoulder.
+
+Only a surface that faces up enough holds a coin (`support_normal`): on a
+near-vertical flank the disc would stand on edge against the body, so there
+the coin keeps sliding and tumbling.
 
 Contact HYSTERESIS: the matte is re-segmented every frame, so a coin resting
 on the shoulder loses contact for a frame whenever the outline jitters under
 it. Reacting to that literally made a resting coin flip to edge-on and back
 several times a second - the flicker the live camera showed.
 
-Lying is therefore sticky in two ways: a coin that has touched stays flat for
-`release_delay` seconds after its last contact, and it stays flat as long as it
-is within `proximity` coin radii of the silhouette (`|distance to outline|`).
+Lying is therefore sticky in two ways: a coin that has touched keeps the pose
+for `release_delay` seconds after its last contact, and it keeps it as long as
+it is within `proximity` coin radii of the silhouette (`|distance to outline|`).
 A real contact is still the only way IN: a coin falling past the head never
-becomes flat without touching something. This is what keeps a coin flat while
-it slides down a shoulder and hops over its bumps - with a contact-only rule a
-live-camera trace showed coins flat 0.47 s, airborne 0.45 s, flat again, i.e.
-flip-flopping down the body.
+lies without touching something. This is what keeps a coin flat while it slides
+down a shoulder and hops over its bumps - with a contact-only rule a live-camera
+trace showed coins flat 0.47 s, airborne 0.45 s, flat again, i.e. flip-flopping
+down the body.
 
 Coordinate system is screen pixels (y grows downward), so gravity is positive.
 """
@@ -90,14 +97,12 @@ class Coin:
     since_contact: float = 0.0    # seconds since the last touching step
     nx: float = 0.0               # outward surface normal at the coin (screen)
     ny: float = -1.0
-    lie_mix: float = 0.0          # 0 = tumbling pose, 1 = fully lying on the surface
     flip: float = 0.0             # tumble phase (radians), drives the projected squash
-    flip_axis: float = 0.0        # orientation of the tumble axis (radians)
+    flip_axis: float = 0.0        # orientation of the squash axis (radians)
     spin: float = 0.0             # d(flip)/dt in rad/s
     precess: float = 0.0          # d(flip_axis)/dt in rad/s
-    spin_hold: float = 0.0        # tumble speed remembered while lying flat
+    spin_hold: float = 0.0        # tumble speed remembered while lying
     precess_hold: float = 0.0
-    flip_target: float = 0.0      # nearest face-on pose, chosen at landing
     variant: int = 0              # which baked face/size/light variant to draw
     z: float = 0.5                # depth 0..1 (1 = nearest the camera)
 
@@ -343,34 +348,32 @@ class CoinWorld:
 
             if lying:
                 if not coin.lying:
-                    # landed: remember the tumble while the face is held still
+                    # landed: remember the tumble
                     coin.spin_hold = coin.spin
                     coin.precess_hold = coin.precess
-                    # pick the face-on pose ONCE: recomputing round(flip/pi)
-                    # every step lets the target jump between 0 and pi while
-                    # the coin is still easing, and it never settles
-                    coin.flip_target = round(coin.flip / math.pi) * math.pi
                 coin.spin = 0.0
                 coin.precess = 0.0
-                # lying flat = sliding; a disc does not roll like a wheel
+                # lying = sliding; a disc does not roll like a wheel
                 coin.body.angular_velocity = 0.0
-                coin.flip += (coin.flip_target - coin.flip) * min(1.0, self.settle_rate * dt)
+                # hold the disc in the surface's plane: along its squash axis
+                # (the surface normal) it shrinks to lie_flatness, keeping the
+                # face it already shows
+                rest_angle = math.acos(self.lie_flatness)
+                target = rest_angle if math.cos(coin.flip) >= 0.0 else math.pi - rest_angle
+                coin.flip += (target - coin.flip) * min(1.0, self.settle_rate * dt)
+                # transform() squashes along (-sin axis, cos axis): align that
+                # with the outward surface normal
+                coin.flip_axis = math.atan2(-coin.nx, coin.ny)
                 coin.layer = Layer.FRONT
-                coin.lie_mix = min(1.0, coin.lie_mix + self.settle_rate * dt)
             else:
                 if coin.lying:
-                    # really rolled off the edge: tumble again, drop behind.
-                    # resume FROM the foreshortened pose it was lying in, so the
-                    # coin does not pop from a thin ellipse to a face-on circle
-                    k = min(1.0, max(self.lie_flatness, 1e-3))
-                    a = math.acos(k)
-                    coin.flip = a if math.cos(coin.flip) >= 0.0 else math.pi - a
+                    # rolled off the edge: tumble again, drop behind. flip is
+                    # still at the lying pose, so the tumble just carries on
                     coin.spin = coin.spin_hold
                     coin.precess = coin.precess_hold
                     coin.layer = Layer.BEHIND
                 coin.flip += coin.spin * dt
                 coin.flip_axis += coin.precess * dt
-                coin.lie_mix = max(0.0, coin.lie_mix - self.settle_rate * dt)
 
             coin.lying = lying
             coin.touching_prev = touching
