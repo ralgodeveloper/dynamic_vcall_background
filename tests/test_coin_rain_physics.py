@@ -200,6 +200,36 @@ def test_one_frame_contact_gaps_do_not_make_a_resting_coin_tumble():
     assert toggles == 0
 
 
+def test_the_bottom_of_the_frame_is_not_a_floor():
+    """The closed contour runs along the frame border where the matte is cut
+    off; those border edges must not become collision geometry, or a coin
+    falling beside the person lands on the bottom of the screen."""
+    a = np.zeros((H, W), np.float32)
+    a[150:240, 60:260] = 1.0                 # torso that runs off the bottom edge
+    mask = PersonMask(a)
+
+    world = _world(radius=8)
+    world.set_body_geometry(mask)
+    assert world._static, "the torso should still have a real outline"
+    for s in world._static:
+        assert not (s.a.y >= H - 2 and s.b.y >= H - 2), "bottom border became a floor"
+        assert not (s.a.x <= 2 and s.b.x <= 2), "left border became a wall"
+
+    # a coin falling beside the torso goes straight past the bottom
+    coin = _one_coin(world)
+    coin.body.position = (300, 60)
+    coin.body.velocity = (0.0, 0.0)
+    touched = False
+    for _ in range(int(2.0 / DT)):
+        world.step(DT)
+        if coin.touching:
+            touched = True
+        if coin not in world.coins():
+            break
+    assert not touched, "coin touched something while falling beside the body"
+    assert coin not in world.coins(), "coin must leave through the bottom, not stop on it"
+
+
 def test_front_layer_only_while_touching():
     """Regression: a sticky 'settled' flag used to promote a coin that merely
     grazed the silhouette to the front layer mid-air."""

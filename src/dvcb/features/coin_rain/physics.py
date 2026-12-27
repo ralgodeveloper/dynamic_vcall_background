@@ -203,12 +203,24 @@ class CoinWorld:
             for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1]):
                 if math.hypot(x2 - x1, y2 - y1) < self.min_edge:
                     continue
+                # where the matte is cut off by the frame the closed contour
+                # runs ALONG the border; that is an artefact, not a surface.
+                # Without this a coin falling past the person lands on the
+                # bottom of the screen.
+                if self._on_border(x1, y1) and self._on_border(x2, y2):
+                    continue
                 seg = pymunk.Segment(self.space.static_body, (x1, y1), (x2, y2), 0.0)
                 seg.friction = self.surface_friction
                 seg.elasticity = 0.1
                 seg.collision_type = BODY_TYPE
                 self.space.add(seg)
                 self._static.append(seg)
+
+    def _on_border(self, x: float, y: float) -> bool:
+        """True for a point sitting on the frame edge (where the matte is cut
+        off by the image boundary)."""
+        e = 1.5
+        return x <= e or y <= e or x >= self.width - 1 - e or y >= self.height - 1 - e
 
     def _same_outline(self, outlines: list[np.ndarray]) -> bool:
         if len(outlines) != len(self._outline):
