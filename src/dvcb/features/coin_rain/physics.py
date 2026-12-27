@@ -121,7 +121,7 @@ class CoinWorld:
                  release_delay: float = 0.15,
                  proximity: float = 1.6,
                  lie_flatness: float = 0.32,
-                 support_normal: float = 0.45):
+                 support_normal: float = 0.20):
         import pymunk
 
         self._pymunk = pymunk
