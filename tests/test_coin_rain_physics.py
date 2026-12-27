@@ -310,6 +310,43 @@ def test_a_coin_against_a_vertical_flank_does_not_lie_flat():
     assert not lied, "a vertical flank must not hold a coin flat"
 
 
+def test_a_coin_lying_flat_does_not_obstruct_dropping_coins():
+    """A lying coin is part of the surface: another coin dropped onto it passes
+    straight through and lands on the shelf itself, and the lying coin is not
+    knocked away."""
+    a = np.zeros((H, W), np.float32)
+    a[120:240, 40:280] = 1.0
+    shelf = PersonMask(a)
+    world = _world(radius=10)
+    world.set_body_geometry(shelf)
+    world.spawn_rate = 2.0
+    world._acc = 2.0
+    world.spawn(DT)
+    world.spawn_rate = 0.0
+    rest, drop = world.coins()[:2]
+    rest.body.position = (160, 100)
+    rest.body.velocity = (0.0, 0.0)
+    for _ in range(int(1.0 / DT)):
+        world.set_body_geometry(shelf)
+        world.step(DT)
+        if rest.lying:
+            break
+    for _ in range(20):                   # let the pose ease in
+        world.step(DT)
+    assert rest.lying
+    x0, y0 = rest.body.position
+    drop.body.position = (x0, 30)
+    drop.body.velocity = (0.0, 0.0)
+    for _ in range(int(1.0 / DT)):
+        world.set_body_geometry(shelf)
+        world.step(DT)
+    assert drop.body.position.y > y0 - 4.0, (
+        f"the dropping coin stopped on the lying one: y={drop.body.position.y:.1f}, "
+        f"lying at {y0:.1f}")
+    assert abs(rest.body.position.x - x0) < 2.0 and abs(rest.body.position.y - y0) < 2.0, \
+        "the lying coin was knocked by the coin falling through it"
+
+
 def test_front_layer_only_while_touching():
     """Regression: a sticky 'settled' flag used to promote a coin that merely
     grazed the silhouette to the front layer mid-air."""

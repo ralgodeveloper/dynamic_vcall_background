@@ -109,6 +109,8 @@ class Coin:
 
 COIN_TYPE = 1
 BODY_TYPE = 2
+COIN_CAT = 0x2      # collision category bit for coins (the person uses all bits)
+ALL_CATS = 0xFFFFFFFF
 
 
 class CoinWorld:
@@ -185,6 +187,16 @@ class CoinWorld:
         else:
             handler = self.space.add_collision_handler(COIN_TYPE, BODY_TYPE)
             handler.pre_solve = self._pre_solve
+
+    def _set_coin_solid(self, coin: Coin, solid: bool) -> None:
+        """Collide with other coins, or not.
+
+        A coin lying flat is part of the surface it rests on: dropping coins
+        must not bounce off it or knock it off, they fall straight through it.
+        It still collides with the person's outline, so it keeps its support.
+        """
+        mask = ALL_CATS if solid else ALL_CATS & ~COIN_CAT
+        coin.shape.filter = self._pymunk.ShapeFilter(categories=COIN_CAT, mask=mask)
 
     # ------------------------------------------------------------ contacts
     def _pre_solve(self, arbiter, space, data):
@@ -293,6 +305,8 @@ class CoinWorld:
             shape.friction = self.friction
             shape.elasticity = self.elasticity
             shape.collision_type = COIN_TYPE
+            # coins collide with the person and with each other in the air
+            shape.filter = pymunk.ShapeFilter(categories=COIN_CAT, mask=ALL_CATS)
             self.space.add(body, shape)
             coin = Coin(body=body, shape=shape, radius=r,
                         variant=random.randrange(self.variants),
@@ -348,9 +362,10 @@ class CoinWorld:
 
             if lying:
                 if not coin.lying:
-                    # landed: remember the tumble
+                    # landed: remember the tumble, and stop being an obstacle
                     coin.spin_hold = coin.spin
                     coin.precess_hold = coin.precess
+                    self._set_coin_solid(coin, False)
                 coin.spin = 0.0
                 coin.precess = 0.0
                 # lying = sliding; a disc does not roll like a wheel
@@ -372,6 +387,7 @@ class CoinWorld:
                     coin.spin = coin.spin_hold
                     coin.precess = coin.precess_hold
                     coin.layer = Layer.BEHIND
+                    self._set_coin_solid(coin, True)
                 coin.flip += coin.spin * dt
                 coin.flip_axis += coin.precess * dt
 
