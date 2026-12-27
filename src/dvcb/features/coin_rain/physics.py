@@ -33,6 +33,13 @@ merely grazed the shoulder mid-fall stopped tumbling and was promoted to the
 front layer for the rest of its life, i.e. it popped in front of the body while
 still in the air.
 
+Lying flat is a POSE, not just "stop tumbling": a coin resting on a surface is
+seen at the surface's angle - a disc squashed along the local outward normal
+of the outline (a wide, thin ellipse on a shoulder top), never a face-on
+circle. `release_delay` and `proximity` keep that pose while the coin is at
+the body; `lie_mix` eases it in on landing and the tumble resumes from the
+same foreshortened pose so nothing pops.
+
 Contact HYSTERESIS: the matte is re-segmented every frame, so a coin resting
 on the shoulder loses contact for a frame whenever the outline jitters under
 it. Reacting to that literally made a resting coin flip to edge-on and back
@@ -81,6 +88,9 @@ class Coin:
     touching_prev: bool = False   # contact state one step ago (edge detection)
     lying: bool = False           # touching, or within release_delay of touching
     since_contact: float = 0.0    # seconds since the last touching step
+    nx: float = 0.0               # outward surface normal at the coin (screen)
+    ny: float = -1.0
+    lie_mix: float = 0.0          # 0 = tumbling pose, 1 = fully lying on the surface
     flip: float = 0.0             # tumble phase (radians), drives the projected squash
     flip_axis: float = 0.0        # orientation of the tumble axis (radians)
     spin: float = 0.0             # d(flip)/dt in rad/s
@@ -109,7 +119,8 @@ class CoinWorld:
                  radius_jitter: float = 0.18, variants: int = 6,
                  surface_friction: float = 0.18,
                  release_delay: float = 0.15,
-                 proximity: float = 1.6):
+                 proximity: float = 1.6,
+                 lie_flatness: float = 0.32):
         import pymunk
 
         self._pymunk = pymunk
@@ -131,6 +142,11 @@ class CoinWorld:
         self.surface_friction = float(surface_friction)
         self.release_delay = max(0.0, float(release_delay))
         self.proximity = max(1.0, float(proximity))
+        # how thin a coin lying on a surface looks: |minor axis| / |major axis|
+        self.lie_flatness = min(1.0, max(0.05, float(lie_flatness)))
+        self._outline_pts: np.ndarray | None = None
+        self._seg_a: np.ndarray | None = None
+        self._seg_b: np.ndarray | None = None
 
         # contour simplification, in pixels
         self.contour_eps = 1.2
@@ -190,6 +206,14 @@ class CoinWorld:
         if self._same_outline(outlines):
             return
         self._outline = outlines
+        # flat point list for the nearest-point lookup done every frame
+        self._outline_pts = (np.concatenate(outlines, axis=0)
+                             if outlines else np.zeros((0, 2), np.float32))
+        # segment endpoints (closed loops) for the surface-normal lookup
+        self._seg_a = (np.concatenate([p for p in outlines], axis=0) if outlines
+                       else np.zeros((0, 2), np.float32))
+        self._seg_b = (np.concatenate([np.roll(p, -1, axis=0) for p in outlines], axis=0)
+                       if outlines else np.zeros((0, 2), np.float32))
 
         for s in self._static:
             self.space.remove(s)
@@ -313,14 +337,28 @@ class CoinWorld:
                 coin.body.angular_velocity = 0.0
                 coin.flip += (coin.flip_target - coin.flip) * min(1.0, self.settle_rate * dt)
                 coin.layer = Layer.FRONT
+                # the surface it lies on: outward normal of the nearest outline
+                nx, ny = self._outward_normal(x, y, depth)
+                if coin.lying:
+                    # smooth: the nearest vertex changes as the coin slides
+                    nx, ny = 0.55 * nx + 0.45 * coin.nx, 0.55 * ny + 0.45 * coin.ny
+                norm = math.hypot(nx, ny) or 1.0
+                coin.nx, coin.ny = nx / norm, ny / norm
+                coin.lie_mix = min(1.0, coin.lie_mix + self.settle_rate * dt)
             else:
                 if coin.lying:
-                    # really rolled off the edge: tumble again, drop behind
+                    # really rolled off the edge: tumble again, drop behind.
+                    # resume FROM the foreshortened pose it was lying in, so the
+                    # coin does not pop from a thin ellipse to a face-on circle
+                    k = min(1.0, max(self.lie_flatness, 1e-3))
+                    a = math.acos(k)
+                    coin.flip = a if math.cos(coin.flip) >= 0.0 else math.pi - a
                     coin.spin = coin.spin_hold
                     coin.precess = coin.precess_hold
                     coin.layer = Layer.BEHIND
                 coin.flip += coin.spin * dt
                 coin.flip_axis += coin.precess * dt
+                coin.lie_mix = max(0.0, coin.lie_mix - self.settle_rate * dt)
 
             coin.lying = lying
             coin.touching_prev = touching
@@ -334,6 +372,32 @@ class CoinWorld:
                 # of letting it float inside the silhouette (a touching coin is
                 # at the boundary by definition, so it is never swallowed)
                 self._remove(coin)
+
+    def _outward_normal(self, x: float, y: float, depth: float) -> tuple[float, float]:
+        """Unit normal of the outline at the point nearest to (x, y), pointing
+        away from the person. This is the direction a coin lying there is
+        squashed along (the surface it rests on, seen from the camera).
+
+        Nearest point on a SEGMENT, not nearest vertex: simplified contours have
+        very few vertices (a rectangle has four), so the nearest vertex of a
+        coin resting mid-edge is a corner and its normal is a diagonal.
+        """
+        a, b = self._seg_a, self._seg_b
+        if a is None or b is None or not len(a):
+            return 0.0, -1.0
+        dx, dy = b[:, 0] - a[:, 0], b[:, 1] - a[:, 1]
+        l2 = np.maximum(dx * dx + dy * dy, 1e-9)
+        t = np.clip(((x - a[:, 0]) * dx + (y - a[:, 1]) * dy) / l2, 0.0, 1.0)
+        cx, cy = a[:, 0] + t * dx, a[:, 1] + t * dy
+        i = int(np.argmin((cx - x) ** 2 + (cy - y) ** 2))
+        L = math.sqrt(float(l2[i]))
+        nx, ny = -float(dy[i]) / L, float(dx[i]) / L
+        sx, sy = x - float(cx[i]), y - float(cy[i])
+        if depth > 0.0:                 # inside the silhouette: flip to outward
+            sx, sy = -sx, -sy
+        if sx * nx + sy * ny < 0.0:
+            nx, ny = -nx, -ny
+        return nx, ny
 
     def _remove(self, coin: Coin) -> None:
         try:

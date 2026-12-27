@@ -230,6 +230,65 @@ def test_the_bottom_of_the_frame_is_not_a_floor():
     assert coin not in world.coins(), "coin must leave through the bottom, not stop on it"
 
 
+def test_a_lying_coin_records_the_surface_normal_it_rests_on():
+    """The pose drawn for a lying coin is squashed along the outward normal of
+    the outline: straight up on a shoulder top, sideways against a flank."""
+    a = np.zeros((H, W), np.float32)
+    a[120:240, 40:280] = 1.0
+    box = PersonMask(a)
+    world = _world()
+    coin = _one_coin(world)
+    coin.body.position = (160, 100)
+    coin.body.velocity = (0.0, 0.0)
+    for _ in range(int(1.0 / DT)):
+        world.set_body_geometry(box)
+        world.step(DT)
+        if coin.lying:
+            break
+    assert coin.lying
+    for _ in range(3):                    # let the pose ease in
+        world.set_body_geometry(box)
+        world.step(DT)
+    assert coin.ny < -0.95 and abs(coin.nx) < 0.2, f"top of a box should be an up normal, got {coin.nx, coin.ny}"
+    assert coin.lie_mix == 1.0, "the lying pose must be fully eased in"
+
+    nx, ny = world._outward_normal(295.0, 180.0, -5.0)   # beside the right flank
+    assert nx > 0.9 and abs(ny) < 0.3, f"a flank normal should point sideways: {nx, ny}"
+    nx, ny = world._outward_normal(20.0, 180.0, -5.0)    # beside the left flank
+    assert nx < -0.9
+
+
+def test_the_tumble_resumes_from_the_foreshortened_pose_not_face_on():
+    """Releasing a lying coin must not pop it from a thin ellipse to a full
+    circle: the tumble starts from the lying squash factor."""
+    a = np.zeros((H, W), np.float32)
+    a[120:240, 40:280] = 1.0
+    box = PersonMask(a)
+    world = _world()
+    coin = _one_coin(world)
+    coin.body.position = (160, 60)
+    for _ in range(int(1.0 / DT)):
+        world.set_body_geometry(box)
+        world.step(DT)
+        if coin.lying:
+            break
+    for _ in range(int(0.2 / DT)):
+        world.set_body_geometry(box)
+        world.step(DT)
+    coin.spin_hold = 2.0                  # slow tumble so one frame is measurable
+    coin.precess_hold = 0.0
+    k = world.lie_flatness
+    empty = PersonMask(np.zeros((H, W), np.float32))
+    for _ in range(int(0.4 / DT)):
+        world.set_body_geometry(empty)
+        world.step(DT)
+        if not coin.lying:
+            break
+    assert not coin.lying
+    assert abs(abs(math.cos(coin.flip)) - k) < 0.05, \
+        f"tumble should start near the lying squash k={k}, got |cos|={abs(math.cos(coin.flip)):.2f}"
+
+
 def test_front_layer_only_while_touching():
     """Regression: a sticky 'settled' flag used to promote a coin that merely
     grazed the silhouette to the front layer mid-air."""

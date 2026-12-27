@@ -22,11 +22,16 @@ All knobs are optional and overridable from the CLI as
                             lost (hides frame-to-frame matte jitter)
   proximity                 how far from the outline, in coin radii, a lying
                             coin keeps lying flat (sliding / hopping on the body)
+  lie_flatness              how thin a coin lying on a surface appears: the
+                            minor/major axis ratio of the squashed disc (0 =
+                            edge-on, 1 = a circle facing the camera)
   gamma_correct             blend in linear light (default off, ~4.7x cost)
 """
 from __future__ import annotations
 
 from typing import Any, Mapping
+
+import math
 
 import numpy as np
 
@@ -52,6 +57,7 @@ DEFAULTS = {
     "settle_rate": 18.0,     # how fast a touching coin eases face-on (1/s)
     "release_delay": 0.15,   # s a coin stays flat after losing contact (anti-flicker)
     "proximity": 1.6,        # coin radii from the outline that still count as "on the body"
+    "lie_flatness": 0.32,    # how thin a coin lying on a surface looks (minor/major axis)
     # --- Tier 2: metal, not plastic
     "thickness": 0.10,       # edge-on coin = 10% of its diameter tall
     "specular": 0.9,
@@ -101,6 +107,7 @@ class CoinRainEffect(Effect):
             surface_friction=float(c["surface_friction"]),
             release_delay=float(c["release_delay"]),
             proximity=float(c["proximity"]),
+            lie_flatness=float(c["lie_flatness"]),
         )
         self.renderer = CoinRenderer(
             radius=r,
@@ -128,9 +135,30 @@ class CoinRainEffect(Effect):
         # painter's order inside the layer: far coins first
         coins = [c for c in self.world.coins() if c.layer is layer]
         coins.sort(key=lambda c: c.z)
+        flat_k = self.world.lie_flatness
         for c in coins:
-            self.renderer.draw(frame, c.body.position.x, c.body.position.y,
-                               c.angle, c.flip, c.flip_axis,
+            x, y = c.body.position.x, c.body.position.y
+            flip, flip_axis = c.flip, c.flip_axis
+            mix = c.lie_mix
+            if mix > 0.0:
+                # A coin lying on a surface is seen at the surface's angle: the
+                # disc is squashed along the surface normal (outward normal of
+                # the outline), so on a shoulder it is a wide thin ellipse, not
+                # a circle facing the camera. The squash axis is the disc's
+                # diameter perpendicular to flip_axis.
+                k_tumble = abs(math.cos(c.flip))
+                k = max(1e-3, k_tumble + (flat_k - k_tumble) * mix)
+                a = math.acos(min(1.0, k))
+                flip = a if math.cos(c.flip) >= 0.0 else math.pi - a
+                if mix > 0.5:
+                    flip_axis = math.atan2(-c.nx, c.ny)
+                # rest the disc ON the surface: the physics circle stands a full
+                # radius off the outline, the drawn disc is only k*r tall there
+                z = min(max(c.z, 0.0), 1.0)
+                rest = c.radius * (1.0 - k) * (0.86 + 0.28 * z) * mix
+                x -= c.nx * rest
+                y -= c.ny * rest
+            self.renderer.draw(frame, x, y, c.angle, flip, flip_axis,
                                radius=c.radius, variant=c.variant, z=c.z)
 
     def render_behind(self, frame: np.ndarray, mask: PersonMask) -> None:
