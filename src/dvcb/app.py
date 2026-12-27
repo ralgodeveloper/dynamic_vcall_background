@@ -73,8 +73,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--vcam-device", default=None,
                    help="virtual camera device name (default: driver-specific)")
 
-    p.add_argument("--background", default="keep",
-                   choices=["keep", "blur", "replace"])
+    p.add_argument("--background", default="blur",
+                   choices=["keep", "blur", "replace"],
+                   help="background mode (default: blur)")
     p.add_argument("--background-image", default=None)
     p.add_argument("--blur-sigma", type=float, default=21.0)
 
@@ -164,7 +165,8 @@ def main(argv: list[str] | None = None) -> int:
     cfg = build_cfg(args)
     comp = cfg["compositor"]
     compositor = Compositor(BackgroundPolicy(
-        mode=comp["background"], blur_sigma=comp["blur_sigma"],
+        mode=comp["background"], image=comp["background_image"],
+        blur_sigma=comp["blur_sigma"],
     ))
 
     pipeline = Pipeline(

@@ -101,3 +101,27 @@ def test_front_layer_is_drawn_after_the_person():
     mask = PersonMask(np.ones((h, w), np.float32))     # fully person
     out = Compositor(BackgroundPolicy("keep")).compose(frame, mask, [_Front()])
     assert out.min() == 250, "render_front must draw over the person"
+
+
+def test_background_blur_is_the_cli_default_and_matches_a_full_gaussian():
+    from dvcb.app import build_parser
+
+    assert build_parser().parse_args([]).background == "blur"
+
+    yy, xx = np.mgrid[0:240, 0:320].astype(np.float32)
+    img = np.dstack([xx * 0.8, yy * 1.0, (xx + yy) * 0.5])
+    img += np.random.default_rng(2).normal(0, 12, img.shape)
+    img = np.clip(img, 0, 255).astype(np.uint8)
+
+    pol = BackgroundPolicy("blur", blur_sigma=21.0)
+    fast = pol.render(img)
+    ref = cv2.GaussianBlur(img, (0, 0), 21.0)
+    mse = float(((ref.astype(np.float32) - fast.astype(np.float32)) ** 2).mean())
+    psnr = 10.0 * np.log10(255.0 ** 2 / max(mse, 1e-9))
+    assert psnr > 40.0, f"downscaled blur differs from the reference: {psnr:.1f} dB"
+    hi_in = cv2.Laplacian(img, cv2.CV_32F).std()
+    hi_out = cv2.Laplacian(fast, cv2.CV_32F).std()
+    assert hi_out < hi_in * 0.15, f"blur must remove the detail ({hi_in:.1f} -> {hi_out:.1f})"
+
+    keep = BackgroundPolicy("keep").render(img)
+    assert np.array_equal(keep, img) and keep is not img

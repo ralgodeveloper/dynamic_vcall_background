@@ -134,7 +134,7 @@ relative to the current directory (so the downloaded model cache stays put).
 | `--preview` | — | alias for `--output preview` |
 | `--driver` | unitycapture | unitycapture / obs |
 | `--vcam-device` | Unity Video Capture | virtual camera device name |
-| `--background` | keep | keep / blur / replace |
+| `--background` | blur | blur / keep / replace |
 | `--background-image` | none | image path for `replace` |
 | `--blur-sigma` | 21 | blur strength |
 | `--effects` | all registered | comma list to enable |
