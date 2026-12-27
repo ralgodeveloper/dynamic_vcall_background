@@ -88,7 +88,7 @@ class Coin:
 
     body: Any
     shape: Any
-    radius: float = 22.0
+    radius: float = 13.2
     angle: float = 0.0
     layer: Layer = Layer.BEHIND
     touching: bool = False        # in contact with the person THIS step
@@ -116,7 +116,7 @@ ALL_CATS = 0xFFFFFFFF
 class CoinWorld:
     """Wraps a pymunk.Space and the coin bodies."""
 
-    def __init__(self, width: int, height: int, radius: float = 22,
+    def __init__(self, width: int, height: int, radius: float = 13.2,
                  gravity: float = 981, friction: float = 0.6,
                  elasticity: float = 0.2, max_coins: int = 120,
                  spawn_rate: float = 6.0,

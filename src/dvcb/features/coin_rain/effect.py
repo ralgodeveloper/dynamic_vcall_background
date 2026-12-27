@@ -43,7 +43,7 @@ from .physics import CoinWorld, Layer
 from .render import CoinRenderer
 
 DEFAULTS = {
-    "coin_radius": 22,
+    "coin_radius": 13.2,
     "gravity": 981,          # screen pixels/s^2, positive = downward
     "friction": 0.6,
     "elasticity": 0.2,
