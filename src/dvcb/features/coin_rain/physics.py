@@ -120,7 +120,8 @@ class CoinWorld:
                  surface_friction: float = 0.18,
                  release_delay: float = 0.15,
                  proximity: float = 1.6,
-                 lie_flatness: float = 0.32):
+                 lie_flatness: float = 0.32,
+                 support_normal: float = 0.45):
         import pymunk
 
         self._pymunk = pymunk
@@ -144,6 +145,9 @@ class CoinWorld:
         self.proximity = max(1.0, float(proximity))
         # how thin a coin lying on a surface looks: |minor axis| / |major axis|
         self.lie_flatness = min(1.0, max(0.05, float(lie_flatness)))
+        # minimum upward component of the outward normal for a surface to hold a
+        # coin (-ny = cos of the steepest slope that still supports one)
+        self.support_normal = min(1.0, max(0.0, float(support_normal)))
         self._outline_pts: np.ndarray | None = None
         self._seg_a: np.ndarray | None = None
         self._seg_b: np.ndarray | None = None
@@ -323,6 +327,21 @@ class CoinWorld:
                 lying = coin.lying and coin.since_contact <= self.release_delay
 
             if lying:
+                # the surface it lies on: outward normal of the nearest edge
+                nx, ny = self._outward_normal(x, y, depth)
+                if coin.lying:
+                    # smooth: the nearest segment changes as the coin slides
+                    nx, ny = 0.55 * nx + 0.45 * coin.nx, 0.55 * ny + 0.45 * coin.ny
+                norm = math.hypot(nx, ny) or 1.0
+                nx, ny = nx / norm, ny / norm
+                if -ny < self.support_normal:
+                    # a flank is not a shelf: a coin cannot lie flat on a
+                    # near-vertical side, it slides down it and tumbles again
+                    lying = False
+                else:
+                    coin.nx, coin.ny = nx, ny
+
+            if lying:
                 if not coin.lying:
                     # landed: remember the tumble while the face is held still
                     coin.spin_hold = coin.spin
@@ -337,13 +356,6 @@ class CoinWorld:
                 coin.body.angular_velocity = 0.0
                 coin.flip += (coin.flip_target - coin.flip) * min(1.0, self.settle_rate * dt)
                 coin.layer = Layer.FRONT
-                # the surface it lies on: outward normal of the nearest outline
-                nx, ny = self._outward_normal(x, y, depth)
-                if coin.lying:
-                    # smooth: the nearest vertex changes as the coin slides
-                    nx, ny = 0.55 * nx + 0.45 * coin.nx, 0.55 * ny + 0.45 * coin.ny
-                norm = math.hypot(nx, ny) or 1.0
-                coin.nx, coin.ny = nx / norm, ny / norm
                 coin.lie_mix = min(1.0, coin.lie_mix + self.settle_rate * dt)
             else:
                 if coin.lying:

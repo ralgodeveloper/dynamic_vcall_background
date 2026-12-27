@@ -25,6 +25,9 @@ All knobs are optional and overridable from the CLI as
   lie_flatness              how thin a coin lying on a surface appears: the
                             minor/major axis ratio of the squashed disc (0 =
                             edge-on, 1 = a circle facing the camera)
+  support_normal            how upward a surface must face to hold a coin: the
+                            minimum upward component of the outline normal
+                            (0.45 = slopes up to ~63 deg from horizontal)
   gamma_correct             blend in linear light (default off, ~4.7x cost)
 """
 from __future__ import annotations
@@ -58,6 +61,7 @@ DEFAULTS = {
     "release_delay": 0.15,   # s a coin stays flat after losing contact (anti-flicker)
     "proximity": 1.6,        # coin radii from the outline that still count as "on the body"
     "lie_flatness": 0.32,    # how thin a coin lying on a surface looks (minor/major axis)
+    "support_normal": 0.45,  # min upward component of the surface normal to hold a coin
     # --- Tier 2: metal, not plastic
     "thickness": 0.10,       # edge-on coin = 10% of its diameter tall
     "specular": 0.9,
@@ -108,6 +112,7 @@ class CoinRainEffect(Effect):
             release_delay=float(c["release_delay"]),
             proximity=float(c["proximity"]),
             lie_flatness=float(c["lie_flatness"]),
+            support_normal=float(c["support_normal"]),
         )
         self.renderer = CoinRenderer(
             radius=r,

@@ -289,6 +289,26 @@ def test_the_tumble_resumes_from_the_foreshortened_pose_not_face_on():
         f"tumble should start near the lying squash k={k}, got |cos|={abs(math.cos(coin.flip)):.2f}"
 
 
+def test_a_coin_against_a_vertical_flank_does_not_lie_flat():
+    """A flank is not a shelf: a coin touching a near-vertical side slides down
+    it and tumbles, it does not lie flat on it."""
+    a = np.zeros((H, W), np.float32)
+    a[80:300, 200:240] = 1.0             # tall pillar, vertical right flank
+    pillar = PersonMask(a)
+    world = _world()
+    coin = _one_coin(world)
+    coin.body.position = (240.0 + coin.radius + 1.0, 120.0)
+    coin.body.velocity = (-25.0, 0.0)     # drifts into the flank on the way down
+    touched, lied = False, False
+    for _ in range(int(1.0 / DT)):
+        world.set_body_geometry(pillar)
+        world.step(DT)
+        touched = touched or coin.touching
+        lied = lied or coin.lying
+    assert touched, "the coin should brush the flank while falling"
+    assert not lied, "a vertical flank must not hold a coin flat"
+
+
 def test_front_layer_only_while_touching():
     """Regression: a sticky 'settled' flag used to promote a coin that merely
     grazed the silhouette to the front layer mid-air."""
