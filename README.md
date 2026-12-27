@@ -49,6 +49,13 @@ python -m pip install -e ".[rvm-directml]"   # Windows, any DX12 GPU, no CUDA
 python -m pip install -e ".[rvm-cpu]"        # CPU only
 ```
 
+Pick the matching `--device`: `cuda` (NVIDIA), `directml` (Windows + any DX12 GPU,
+including Intel Arc / AMD integrated), or `cpu`.
+
+RVM is recurrent, so the matte is temporally stable and holds hair/soft edges
+better than the default MediaPipe model. `--downsample` (default 0.25) trades
+speed for detail.
+
 ### 4 · Virtual-camera driver (Zoom output only)
 
 - **UnityCapture** (recommended, ~1 MB, MIT):
@@ -91,8 +98,8 @@ python -m dvcb --preview
 # into Zoom through the virtual camera
 python -m dvcb --output virtualcam
 
-# GPU backend
-python -m dvcb --preview --backend rvm --device cuda
+# GPU backend (NVIDIA -> cuda, Windows DX12 -> directml, no GPU -> cpu)
+python -m dvcb --preview --backend rvm --device directml
 
 # only the coin feature, tuned
 python -m dvcb --preview --effects coin_rain --opt coin_rain.spawn_rate=10 --opt coin_rain.coin_radius=26
