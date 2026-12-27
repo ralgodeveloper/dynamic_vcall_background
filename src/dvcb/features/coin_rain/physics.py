@@ -33,13 +33,19 @@ merely grazed the shoulder mid-fall stopped tumbling and was promoted to the
 front layer for the rest of its life, i.e. it popped in front of the body while
 still in the air.
 
-Contact HYSTERESIS (`release_delay`): the matte is re-segmented every frame, so
-a coin resting on the shoulder loses contact for a frame whenever the outline
-jitters under it. Reacting to that literally made a resting coin flip to
-edge-on and back several times a second - the flicker the live camera showed
-(286 front/behind toggles in 212 frames). A coin therefore counts as "lying" for
-`release_delay` seconds after its last real contact; only a gap longer than
-that ends the lying state.
+Contact HYSTERESIS: the matte is re-segmented every frame, so a coin resting
+on the shoulder loses contact for a frame whenever the outline jitters under
+it. Reacting to that literally made a resting coin flip to edge-on and back
+several times a second - the flicker the live camera showed.
+
+Lying is therefore sticky in two ways: a coin that has touched stays flat for
+`release_delay` seconds after its last contact, and it stays flat as long as it
+is within `proximity` coin radii of the silhouette (`|distance to outline|`).
+A real contact is still the only way IN: a coin falling past the head never
+becomes flat without touching something. This is what keeps a coin flat while
+it slides down a shoulder and hops over its bumps - with a contact-only rule a
+live-camera trace showed coins flat 0.47 s, airborne 0.45 s, flat again, i.e.
+flip-flopping down the body.
 
 Coordinate system is screen pixels (y grows downward), so gravity is positive.
 """
@@ -102,7 +108,8 @@ class CoinWorld:
                  precession: float = 0.9, settle_rate: float = 18.0,
                  radius_jitter: float = 0.18, variants: int = 6,
                  surface_friction: float = 0.18,
-                 release_delay: float = 0.15):
+                 release_delay: float = 0.15,
+                 proximity: float = 1.6):
         import pymunk
 
         self._pymunk = pymunk
@@ -123,6 +130,7 @@ class CoinWorld:
         self.variants = int(max(1, variants))
         self.surface_friction = float(surface_friction)
         self.release_delay = max(0.0, float(release_delay))
+        self.proximity = max(1.0, float(proximity))
 
         # contour simplification, in pixels
         self.contour_eps = 1.2
@@ -261,11 +269,22 @@ class CoinWorld:
 
         for coin in list(self._coins):
             touching = coin.touching
-            coin.since_contact = 0.0 if touching else coin.since_contact + dt
-            # hysteresis: the matte jitters every frame, so a resting coin
-            # loses contact for a frame at a time; it stays flat until the gap
-            # is longer than release_delay
-            lying = touching or coin.since_contact <= self.release_delay
+            x, y = coin.body.position
+            depth = self._inside_depth(x, y)     # signed: >0 inside the person
+            near = abs(depth) <= coin.radius * self.proximity
+
+            if touching:
+                lying = True
+                coin.since_contact = 0.0
+            elif coin.lying and near:
+                # still at the body (sliding down it, hopping a bump): keep the
+                # face flat - only a real contact may start the lying state, so
+                # a coin falling past the head never becomes flat
+                lying = True
+                coin.since_contact = 0.0
+            else:
+                coin.since_contact += dt
+                lying = coin.lying and coin.since_contact <= self.release_delay
 
             if lying:
                 if not coin.lying:
@@ -295,11 +314,10 @@ class CoinWorld:
             coin.touching_prev = touching
             coin.angle = coin.body.angle
 
-            x, y = coin.body.position
             margin = coin.radius * 4
             if y > self.height + margin or x < -margin or x > self.width + margin:
                 self._remove(coin)
-            elif not touching and self._inside_depth(x, y) > coin.radius * 0.6:
+            elif not touching and depth > coin.radius * 0.6:
                 # the person moved over an airborne coin -> swallow it instead
                 # of letting it float inside the silhouette (a touching coin is
                 # at the boundary by definition, so it is never swallowed)

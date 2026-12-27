@@ -117,6 +117,46 @@ def test_coin_lies_flat_while_touching_then_tumbles_again_after_leaving():
     assert abs(coin.spin) > 1.0, "tumble must resume"
 
 
+def test_a_hop_off_the_surface_keeps_the_coin_flat_while_it_is_still_at_the_body():
+    """Coins sliding down a shoulder hop off it and land again 1-2 frames later.
+    They must stay flat through the hop; only a coin that really leaves the
+    silhouette may tumble again."""
+    def shelf_at(y0):
+        a = np.zeros((H, W), np.float32)
+        a[y0:240, 40:280] = 1.0
+        return PersonMask(a)
+
+    world = _world()
+    coin = _one_coin(world)
+    coin.body.position = (160, 60)
+    coin.flip = 1.0
+    coin.spin = 14.0
+    for _ in range(int(1.0 / DT)):
+        world.set_body_geometry(shelf_at(120))
+        world.step(DT)
+        if coin.touching:
+            break
+    for _ in range(int(0.25 / DT)):
+        world.set_body_geometry(shelf_at(120))
+        world.step(DT)
+    assert coin.lying and abs(math.cos(coin.flip)) > 0.99
+
+    # the surface drops 6 px under the coin: it is airborne, within 1.6 radii
+    for _ in range(int(0.2 / DT)):
+        world.set_body_geometry(shelf_at(126))
+        world.step(DT)
+        assert coin.lying, "the hop must not end the lying state"
+        assert coin.layer is Layer.FRONT
+        assert abs(math.cos(coin.flip)) > 0.99, "must stay flat through the hop"
+        assert coin.spin == 0.0
+
+    # now the body is gone: the coin is clear of the silhouette and tumbles
+    for _ in range(int(0.4 / DT)):
+        world.set_body_geometry(PersonMask(np.zeros((H, W), np.float32)))
+        world.step(DT)
+    assert not coin.lying and coin.layer is Layer.BEHIND and abs(coin.spin) > 1.0
+
+
 def test_one_frame_contact_gaps_do_not_make_a_resting_coin_tumble():
     """Live-camera regression: the matte jitters every frame, so a coin on the
     shoulder loses contact for a frame at a time. Before hysteresis that made

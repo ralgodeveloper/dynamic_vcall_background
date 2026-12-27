@@ -20,6 +20,8 @@ All knobs are optional and overridable from the CLI as
   settle_rate               how fast a landing coin lies flat (1/s)
   release_delay             seconds a coin keeps lying flat after contact is
                             lost (hides frame-to-frame matte jitter)
+  proximity                 how far from the outline, in coin radii, a lying
+                            coin keeps lying flat (sliding / hopping on the body)
   gamma_correct             blend in linear light (default off, ~4.7x cost)
 """
 from __future__ import annotations
@@ -49,6 +51,7 @@ DEFAULTS = {
     "precession": 0.9,       # rad/s
     "settle_rate": 18.0,     # how fast a touching coin eases face-on (1/s)
     "release_delay": 0.15,   # s a coin stays flat after losing contact (anti-flicker)
+    "proximity": 1.6,        # coin radii from the outline that still count as "on the body"
     # --- Tier 2: metal, not plastic
     "thickness": 0.10,       # edge-on coin = 10% of its diameter tall
     "specular": 0.9,
@@ -97,6 +100,7 @@ class CoinRainEffect(Effect):
             radius_jitter=float(c["radius_jitter"]), variants=variants,
             surface_friction=float(c["surface_friction"]),
             release_delay=float(c["release_delay"]),
+            proximity=float(c["proximity"]),
         )
         self.renderer = CoinRenderer(
             radius=r,
