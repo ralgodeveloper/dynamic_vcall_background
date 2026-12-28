@@ -125,7 +125,7 @@ class CoinWorld:
                  spin_rate: float = 14.0, spin_jitter: float = 6.0,
                  precession: float = 0.9, settle_rate: float = 18.0,
                  radius_jitter: float = 0.18, variants: int = 6,
-                 surface_friction: float = 0.7, slide_drag: float = 8.0,
+                 surface_friction: float = 0.2, slide_drag: float = 8.0,
                  release_delay: float = 0.15,
                  proximity: float = 1.6,
                  lie_flatness: float = 0.32,

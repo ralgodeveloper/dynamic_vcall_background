@@ -53,7 +53,7 @@ DEFAULTS = {
     "max_coins": 120,
     "spawn_rate": 6.0,       # coins per second
     "collision_model": "contours",
-    "surface_friction": 0.7,   # grip: coins rest on gentle slopes, steep flanks shed them
+    "surface_friction": 0.2,   # low: a coin landing on a slope slides off
     "slide_drag": 8.0,         # 1/s: residual sliding dies in ~0.15 s
     # --- Tier 1: a flip you can actually see
     "spin_rate": 14.0,       # rad/s, ~2.2 flips per second
