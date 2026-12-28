@@ -400,3 +400,54 @@ def test_renderer_bakes_distinct_variants_and_an_edge_sprite():
     # no shadow layer: ambient pixels stay untouched
     corner = frame[0:10, 0:10]
     assert corner.min() == 128 and corner.max() == 128, "coin draw must not shade the background"
+
+
+@pytest.mark.parametrize("dt", [DT, 1 / 30, 1 / 24, 1 / 20])
+def test_a_fast_coin_does_not_tunnel_through_the_outline(dt):
+    """The webcam delivers ~30 fps, so a falling coin travels further in one
+    step than its radius and the discrete overlap test never saw the outline:
+    14 of 38 drops went straight through a flat shelf at 1/30, 38 of 38 at
+    1/24. The step is substepped so the fastest coin moves < 0.4 radius."""
+    a = np.zeros((H, W), np.float32)
+    a[120:240, 40:280] = 1.0
+    mask = PersonMask(a)
+    for x0 in (100.0, 160.0, 220.0):
+        world = CoinWorld(W, H, radius=10.0, spawn_rate=0.0, max_coins=4)
+        world.set_body_geometry(mask)
+        world.spawn_rate = 1.0
+        world._acc = 1.0
+        world.spawn(dt)
+        world.spawn_rate = 0.0
+        coin = world.coins()[0]
+        coin.body.position = (x0, -coin.radius)
+        coin.body.velocity = (0.0, 0.0)
+        for _ in range(int(2.5 / dt)):
+            world.set_body_geometry(mask)
+            world.step(dt)
+            assert coin in world.coins(), "coin vanished (fell out of the frame)"
+        assert coin.body.position.y < 120.0, "coin fell through the shelf"
+        assert coin.lying and abs(math.cos(coin.flip)) - world.lie_flatness < 0.02, \
+            "coin landed but was bounced off instead of lying flat"
+
+
+def test_a_landing_coin_does_not_bounce_back_out():
+    """A coin landing with a couple of px of penetration used to be reflected
+    straight back out at its impact speed (310 px/s in, -323 px/s out)."""
+    a = np.zeros((H, W), np.float32)
+    a[120:240, 40:280] = 1.0
+    mask = PersonMask(a)
+    world = _world()
+    world.set_body_geometry(mask)
+    coin = _one_coin(world)
+    coin.body.position = (160, 60)
+    for _ in range(int(1.0 / DT)):
+        world.set_body_geometry(mask)
+        world.step(DT)
+        if coin.touching:
+            break
+    assert coin.touching
+    for _ in range(int(0.2 / DT)):
+        world.set_body_geometry(mask)
+        world.step(DT)
+        assert coin.body.velocity.y < 50.0, "a lying coin must not be launched upward"
+        assert coin.lying

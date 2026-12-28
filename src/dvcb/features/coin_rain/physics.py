@@ -107,6 +107,11 @@ ALL_CATS = 0xFFFFFFFF
 class CoinWorld:
     """Wraps a pymunk.Space and the coin bodies."""
 
+    # substepping: per-step travel allowed before the step is split, in radii,
+    # and the most steps one frame may take (a 0.05 s stall at 10 r/s is ~2)
+    _SUBSTEP_TRAVEL = 0.4
+    _MAX_SUBSTEPS = 8
+
     def __init__(self, width: int, height: int, radius: float = 13.2,
                  gravity: float = 981, friction: float = 0.6,
                  elasticity: float = 0.2, max_coins: int = 120,
@@ -315,7 +320,21 @@ class CoinWorld:
     def step(self, dt: float) -> None:
         for coin in self._coins:
             coin.touching = False
-        self.space.step(dt)
+        # The person's outline is zero-thickness segments, so a coin that moves
+        # more than its radius in one step jumps clean over a segment: the
+        # discrete overlap test never sees a contact and the coin falls straight
+        # through the body (measured on a flat shelf: 14 of 38 drops through at
+        # dt=1/30, 38 of 38 at 1/24, none at 1/60). Split the step so the
+        # fastest coin travels at most `_SUBSTEP_TRAVEL` of a radius.
+        n = 1
+        if self._coins:
+            v = max((c.body.velocity.length for c in self._coins), default=0.0)
+            if v > 0.0:
+                n = int(math.ceil(v * dt / (self._SUBSTEP_TRAVEL * self.radius)))
+                n = min(max(n, 1), self._MAX_SUBSTEPS)
+        h = dt / n
+        for _ in range(n):
+            self.space.step(h)
 
         for coin in list(self._coins):
             touching = coin.touching
@@ -361,6 +380,15 @@ class CoinWorld:
                 coin.precess = 0.0
                 # lying = sliding; a disc does not roll like a wheel
                 coin.body.angular_velocity = 0.0
+                # a coin lying flat does not bounce. The solver can reflect a
+                # coin that landed with a few px of penetration straight back
+                # out at its impact speed (measured: 310 px/s in -> -323 px/s
+                # out on the next step), so drop the velocity component along
+                # the surface normal; the tangential (sliding) part stays.
+                vx, vy_ = coin.body.velocity
+                out = vx * coin.nx + vy_ * coin.ny
+                if out > 0.0:
+                    coin.body.velocity = (vx - coin.nx * out, vy_ - coin.ny * out)
                 # hold the disc in the surface's plane: along its squash axis
                 # (the surface normal) it shrinks to lie_flatness, keeping the
                 # face it already shows
