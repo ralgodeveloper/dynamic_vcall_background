@@ -48,10 +48,10 @@ A feature implements `core.effect.Effect`:
 Effects get two draw hooks: `render_behind` (under the person cutout) and
 `render_front` (over it). An effect may use one or both.
 
-The coin feature uses **front only**: every coin is drawn over the person in
-every state. There is no behind-the-body layer for coins, and a coin that ends
-up inside the silhouette (the person moved over it) is never removed - it just
-keeps falling on screen.
+The coin feature uses **front only**: every coin is drawn over the person.
+There is no behind-the-body layer for coins; an airborne coin that ends up
+inside the silhouette (the person moved over it) is dropped instead of being
+drawn over the body.
 
 The person silhouette handed to collision is the **outline** of the matte
 (`cv2.findContours` -> `approxPolyDP` -> a chain of `pymunk.Segment`), not a

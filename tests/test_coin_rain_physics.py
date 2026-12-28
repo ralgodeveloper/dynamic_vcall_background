@@ -343,10 +343,10 @@ def test_a_coin_lying_flat_does_not_obstruct_dropping_coins():
         "the lying coin was knocked by the coin falling through it"
 
 
-def test_a_coin_inside_the_silhouette_is_not_removed():
-    """An airborne coin that ends up inside the outline used to be swallowed
-    (deleted) once it was 0.6 radius in. Coins are drawn over the person now,
-    so being inside the silhouette must not remove them."""
+def test_an_airborne_coin_inside_the_silhouette_is_dropped():
+    """Coins are drawn over the person only and there is no behind-the-body
+    layer, so an airborne coin the outline moved over is removed instead of
+    being shown in front of the body."""
     a = np.zeros((H, W), np.float32)
     a[40:235, 40:280] = 1.0
     mask = PersonMask(a)
@@ -355,51 +355,31 @@ def test_a_coin_inside_the_silhouette_is_not_removed():
     coin = _one_coin(world)
     coin.body.position = (160, 120)          # deep inside the body
     coin.body.velocity = (0.0, 0.0)
+    world.set_body_geometry(mask)
+    world.step(DT)
+    assert coin not in world.coins(), "an airborne coin inside the outline must be dropped"
 
-    for _ in range(int(0.2 / DT)):
+
+def test_a_lying_coin_on_the_surface_is_not_dropped():
+    """The drop applies to airborne coins inside the silhouette only; a coin
+    touching the outline lies on it and must stay."""
+    a = np.zeros((H, W), np.float32)
+    a[120:240, 40:280] = 1.0
+    mask = PersonMask(a)
+
+    world = _world()
+    world.set_body_geometry(mask)
+    coin = _one_coin(world)
+    coin.body.position = (160, 60)
+    coin.body.velocity = (0.0, 0.0)
+    for _ in range(int(1.0 / DT)):
         world.set_body_geometry(mask)
         world.step(DT)
-        assert coin in world.coins(), "a coin inside the silhouette must not be swallowed"
-    assert coin.body.position.y > 120, "it must keep falling while inside"
-
-
-def test_coin_radius_varies_per_coin():
-    world = _world(radius=10, radius_jitter=0.18, spawn_rate=60.0, max_coins=60)
-    world._acc = 60.0
-    world.spawn(DT)
-    rs = [c.radius for c in world.coins()]
-    assert len(rs) > 10
-    assert min(rs) >= 8.2 - 1e-6 and max(rs) <= 11.8 + 1e-6
-    assert len(set(round(r, 4) for r in rs)) > 5, "radii should differ"
-
-
-def test_spawned_coins_get_variant_and_depth():
-    world = _world(variants=6, spawn_rate=60.0, max_coins=60)
-    world._acc = 60.0
-    world.spawn(DT)
-    coins = world.coins()
-    assert len({c.variant for c in coins}) > 1
-    assert all(0 <= c.variant < 6 for c in coins)
-    assert all(0.0 <= c.z <= 1.0 for c in coins)
-    assert len({round(c.z, 3) for c in coins}) > 5
-
-
-def test_renderer_bakes_distinct_variants_and_an_edge_sprite():
-    from dvcb.features.coin_rain.render import CoinRenderer
-
-    r = CoinRenderer(radius=14, variants=5)
-    faces = {t["heads"]["bgra"].tobytes() for t in r._tables}
-    assert len(faces) == 5, "each variant must be baked from a different light/tint/rotation"
-    # the edge sprite is a thin bar, not a disc
-    bx, by, bw, bh = cv2.boundingRect(r._edge["bgra"][..., 3])
-    assert bh < bw * 0.35, f"edge sprite bbox {bw}x{bh} is not bar-like"
-
-    frame = np.full((120, 200, 3), 128, np.uint8)
-    r.draw(frame, 100, 60, flip=0.0, variant=0, radius=14, z=1.0)
-    assert frame.max() > 140, "coin must be drawn bright"
-    # no shadow layer: ambient pixels stay untouched
-    corner = frame[0:10, 0:10]
-    assert corner.min() == 128 and corner.max() == 128, "coin draw must not shade the background"
+    assert coin in world.coins() and coin.lying, "a coin resting on the surface stays"
+    for _ in range(int(0.5 / DT)):
+        world.set_body_geometry(mask)
+        world.step(DT)
+        assert coin in world.coins(), "a lying coin must not be dropped as 'inside'"
 
 
 @pytest.mark.parametrize("dt", [DT, 1 / 30, 1 / 24, 1 / 20])

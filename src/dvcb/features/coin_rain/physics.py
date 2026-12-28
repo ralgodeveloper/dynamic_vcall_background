@@ -27,9 +27,10 @@ engine reports contacts every step (pre_solve), so:
 * once it has really left the silhouette - it is airborne again - it resumes
   tumbling.
 
-Coins are always drawn OVER the person: there is no behind-the-body layer, and
-a coin is never deleted because it ended up inside the silhouette (the person
-moving over an airborne coin just leaves it falling on screen).
+Coins are drawn OVER the person only: there is no behind-the-body layer. An
+airborne coin that ends up inside the silhouette (the person moved over it)
+is dropped instead of being shown in front of the body - a coin that is not
+touching the outline must not be visible over it.
 
 Lying flat
 ----------
@@ -414,6 +415,12 @@ class CoinWorld:
 
             margin = coin.radius * 4
             if y > self.height + margin or x < -margin or x > self.width + margin:
+                self._remove(coin)
+            elif not touching and depth > coin.radius * 0.6:
+                # coins only exist on or in front of the person, never behind:
+                # an airborne coin the outline moved over is dropped rather
+                # than drawn over the body. A touching coin is at the boundary
+                # by definition, so a resting coin is never dropped.
                 self._remove(coin)
 
     def _outward_normal(self, x: float, y: float, depth: float) -> tuple[float, float]:

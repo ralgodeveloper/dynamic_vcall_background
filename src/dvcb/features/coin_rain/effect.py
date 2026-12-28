@@ -2,7 +2,8 @@
 
 Coins spawn above the frame, fall under gravity, land on the person silhouette
 (they lie flat on a shoulder, keep sliding and roll off the edge), and are drawn
-over the person - always, in every state.
+over the person. There is no behind-the-body layer: an airborne coin that ends
+up inside the silhouette is dropped, never shown in front of the body.
 
 All knobs are optional and overridable from the CLI as
 ``--opt coin_rain.<key>=<value>``:
