@@ -30,10 +30,9 @@ class Effect(ABC):
     Layer contract (see core.compositor):
 
       render_behind()  drawn UNDER the person cutout (things occluded by you)
-      render_front()   drawn OVER the person cutout (things resting on you)
+      render_front()   drawn OVER the person cutout (things on you)
 
-    An effect may use both. Example: coins render behind the person until they
-    settle on the silhouette, then flip to the front layer.
+    An effect may use one or both.
     """
 
     name: str = "effect"

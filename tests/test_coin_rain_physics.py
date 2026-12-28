@@ -8,7 +8,7 @@ pymunk = pytest.importorskip("pymunk")
 cv2 = pytest.importorskip("cv2")
 
 from dvcb.core.mask import PersonMask
-from dvcb.features.coin_rain.physics import CoinWorld, Layer
+from dvcb.features.coin_rain.physics import CoinWorld
 
 W, H = 320, 240
 DT = 1.0 / 60.0
@@ -90,7 +90,7 @@ def test_coin_lies_flat_while_touching_then_tumbles_again_after_leaving():
         world.step(DT)
         if coin.touching:
             break
-    assert coin.touching and coin.layer is Layer.FRONT
+    assert coin.touching
 
     for _ in range(int(0.3 / DT)):
         world.set_body_geometry(mask)
@@ -106,15 +106,13 @@ def test_coin_lies_flat_while_touching_then_tumbles_again_after_leaving():
         world.set_body_geometry(empty)
         world.step(DT)
     assert not coin.touching
-    assert coin.lying and coin.layer is Layer.FRONT, (
-        "a short contact gap must not make a resting coin flicker to behind")
+    assert coin.lying, "a short contact gap must not end the lying state"
     assert abs(abs(math.cos(coin.flip)) - k) < 0.02, "still lying during the grace period"
 
     for _ in range(int(0.3 / DT)):
         world.set_body_geometry(empty)
         world.step(DT)
     assert not coin.lying
-    assert coin.layer is Layer.BEHIND, "must drop back behind the person once really gone"
     assert abs(coin.spin) > 1.0, "tumble must resume"
 
 
@@ -147,7 +145,6 @@ def test_a_hop_off_the_surface_keeps_the_coin_flat_while_it_is_still_at_the_body
         world.set_body_geometry(shelf_at(126))
         world.step(DT)
         assert coin.lying, "the hop must not end the lying state"
-        assert coin.layer is Layer.FRONT
         assert abs(abs(math.cos(coin.flip)) - world.lie_flatness) < 0.02, "must stay lying through the hop"
         assert coin.spin == 0.0
 
@@ -155,7 +152,7 @@ def test_a_hop_off_the_surface_keeps_the_coin_flat_while_it_is_still_at_the_body
     for _ in range(int(0.4 / DT)):
         world.set_body_geometry(PersonMask(np.zeros((H, W), np.float32)))
         world.step(DT)
-    assert not coin.lying and coin.layer is Layer.BEHIND and abs(coin.spin) > 1.0
+    assert not coin.lying and abs(coin.spin) > 1.0
 
 
 def test_one_frame_contact_gaps_do_not_make_a_resting_coin_tumble():
@@ -195,7 +192,6 @@ def test_one_frame_contact_gaps_do_not_make_a_resting_coin_tumble():
         world.step(DT)
         if not coin.lying:
             toggles += 1
-        assert coin.layer is Layer.FRONT
         assert abs(abs(math.cos(coin.flip)) - world.lie_flatness) < 0.03, "must stay lying through the flicker"
         assert coin.spin == 0.0
     assert toggles == 0
@@ -347,27 +343,24 @@ def test_a_coin_lying_flat_does_not_obstruct_dropping_coins():
         "the lying coin was knocked by the coin falling through it"
 
 
-def test_front_layer_only_while_touching():
-    """Regression: a sticky 'settled' flag used to promote a coin that merely
-    grazed the silhouette to the front layer mid-air."""
+def test_a_coin_inside_the_silhouette_is_not_removed():
+    """An airborne coin that ends up inside the outline used to be swallowed
+    (deleted) once it was 0.6 radius in. Coins are drawn over the person now,
+    so being inside the silhouette must not remove them."""
     a = np.zeros((H, W), np.float32)
-    cv2.circle(a, (160, 90), 40, 1.0, -1)
-    cv2.fillPoly(a, [np.array([[60, 240], [110, 130], [210, 130], [260, 240]], np.int32)], 1.0)
+    a[40:235, 40:280] = 1.0
     mask = PersonMask(a)
 
-    world = _world(spawn_rate=20.0, max_coins=40)
-    seen_front = 0
-    for _ in range(int(2.5 / DT)):
+    world = _world()
+    coin = _one_coin(world)
+    coin.body.position = (160, 120)          # deep inside the body
+    coin.body.velocity = (0.0, 0.0)
+
+    for _ in range(int(0.2 / DT)):
         world.set_body_geometry(mask)
-        world.spawn(DT)
         world.step(DT)
-        for c in world.coins():
-            if c.layer is Layer.FRONT:
-                seen_front += 1
-                assert c.lying, "FRONT without contact = the pop bug is back"
-                assert c.since_contact <= world.release_delay + 1e-9, \
-                    "FRONT long after the last contact = the latch is back"
-    assert seen_front > 0, "coins should land on the head/shoulders at some point"
+        assert coin in world.coins(), "a coin inside the silhouette must not be swallowed"
+    assert coin.body.position.y > 120, "it must keep falling while inside"
 
 
 def test_coin_radius_varies_per_coin():

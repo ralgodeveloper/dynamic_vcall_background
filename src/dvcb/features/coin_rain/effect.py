@@ -2,7 +2,7 @@
 
 Coins spawn above the frame, fall under gravity, land on the person silhouette
 (they lie flat on a shoulder, keep sliding and roll off the edge), and are drawn
-in front of the person only while they are actually touching it.
+over the person - always, in every state.
 
 All knobs are optional and overridable from the CLI as
 ``--opt coin_rain.<key>=<value>``:
@@ -39,7 +39,7 @@ import numpy as np
 from ...core.effect import Effect, EffectContext
 from ...core.mask import PersonMask
 from ..registry import register
-from .physics import CoinWorld, Layer
+from .physics import CoinWorld
 from .render import CoinRenderer
 
 DEFAULTS = {
@@ -128,12 +128,11 @@ class CoinRainEffect(Effect):
         self.world.spawn(dt)
         self.world.step(dt)
 
-    def _draw(self, layer: Layer, frame: np.ndarray) -> None:
+    def _draw(self, frame: np.ndarray) -> None:
         if self.world is None or self.renderer is None:
             return
-        # painter's order inside the layer: far coins first
-        coins = [c for c in self.world.coins() if c.layer is layer]
-        coins.sort(key=lambda c: c.z)
+        # painter's order: far coins first
+        coins = sorted(self.world.coins(), key=lambda c: c.z)
         for c in coins:
             x, y = c.body.position.x, c.body.position.y
             if c.lying:
@@ -148,8 +147,5 @@ class CoinRainEffect(Effect):
             self.renderer.draw(frame, x, y, c.angle, c.flip, c.flip_axis,
                                radius=c.radius, variant=c.variant, z=c.z)
 
-    def render_behind(self, frame: np.ndarray, mask: PersonMask) -> None:
-        self._draw(Layer.BEHIND, frame)
-
     def render_front(self, frame: np.ndarray, mask: PersonMask) -> None:
-        self._draw(Layer.FRONT, frame)
+        self._draw(frame)

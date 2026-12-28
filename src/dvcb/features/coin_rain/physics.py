@@ -21,17 +21,15 @@ Touching the person is a per-frame fact, not a one-way latch: the collision
 engine reports contacts every step (pre_solve), so:
 
 * while a coin touches the surface it LIES ON IT - the disc is held in the
-  surface's plane (see "Lying flat" below), the in-plane spin is frozen and it
-  is drawn in front of the person;
+  surface's plane (see "Lying flat" below) and the in-plane spin is frozen;
 * the surface is slippery, so a coin resting on a shoulder keeps sliding under
   gravity and rolls off the edge;
 * once it has really left the silhouette - it is airborne again - it resumes
-  tumbling and drops back behind the person.
+  tumbling.
 
-The old behaviour set a sticky `settled` flag on the FIRST contact: a coin that
-merely grazed the shoulder mid-fall stopped tumbling and was promoted to the
-front layer for the rest of its life, i.e. it popped in front of the body while
-still in the air.
+Coins are always drawn OVER the person: there is no behind-the-body layer, and
+a coin is never deleted because it ended up inside the silhouette (the person
+moving over an airborne coin just leaves it falling on screen).
 
 Lying flat
 ----------
@@ -68,18 +66,12 @@ from __future__ import annotations
 import math
 import random
 from dataclasses import dataclass
-from enum import Enum
 from typing import Any
 
 import cv2
 import numpy as np
 
 from ...core.mask import PersonMask
-
-
-class Layer(Enum):
-    BEHIND = "behind"
-    FRONT = "front"
 
 
 @dataclass
@@ -90,7 +82,6 @@ class Coin:
     shape: Any
     radius: float = 13.2
     angle: float = 0.0
-    layer: Layer = Layer.BEHIND
     touching: bool = False        # in contact with the person THIS step
     touching_prev: bool = False   # contact state one step ago (edge detection)
     lying: bool = False           # touching, or within release_delay of touching
@@ -379,14 +370,12 @@ class CoinWorld:
                 # transform() squashes along (-sin axis, cos axis): align that
                 # with the outward surface normal
                 coin.flip_axis = math.atan2(-coin.nx, coin.ny)
-                coin.layer = Layer.FRONT
             else:
                 if coin.lying:
-                    # rolled off the edge: tumble again, drop behind. flip is
-                    # still at the lying pose, so the tumble just carries on
+                    # rolled off the edge: tumble again. flip is still at the
+                    # lying pose, so the tumble just carries on
                     coin.spin = coin.spin_hold
                     coin.precess = coin.precess_hold
-                    coin.layer = Layer.BEHIND
                     self._set_coin_solid(coin, True)
                 coin.flip += coin.spin * dt
                 coin.flip_axis += coin.precess * dt
@@ -397,11 +386,6 @@ class CoinWorld:
 
             margin = coin.radius * 4
             if y > self.height + margin or x < -margin or x > self.width + margin:
-                self._remove(coin)
-            elif not touching and depth > coin.radius * 0.6:
-                # the person moved over an airborne coin -> swallow it instead
-                # of letting it float inside the silhouette (a touching coin is
-                # at the boundary by definition, so it is never swallowed)
                 self._remove(coin)
 
     def _outward_normal(self, x: float, y: float, depth: float) -> tuple[float, float]:

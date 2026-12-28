@@ -43,20 +43,15 @@ A feature implements `core.effect.Effect`:
     render_front(frame, mask)        draw OVER the person cutout
     teardown()                       release resources
 
-### The layer contract (why both behind and front exist)
+### The layer contract (behind and front)
 
-Coins fall *behind* you but *land on* you, so naive ordering breaks:
+Effects get two draw hooks: `render_behind` (under the person cutout) and
+`render_front` (over it). An effect may use one or both.
 
-- background -> coins -> person  hides every coin that touches you
-- background -> person -> coins  draws coins over your face even when behind
-
-A feature may therefore draw into **both** layers and move an object between
-them at runtime. The coin feature renders falling coins in `render_behind` and
-moves a coin to `render_front` only while it is *in contact* with the mask
-(a coin resting on your shoulder is physically touching your front surface, so
-drawing it over the person is correct). Contact is re-evaluated every step, so
-a coin that merely brushes the silhouette mid-fall keeps tumbling behind you
-and a coin that slides off goes back behind the person.
+The coin feature uses **front only**: every coin is drawn over the person in
+every state. There is no behind-the-body layer for coins, and a coin that ends
+up inside the silhouette (the person moved over it) is never removed - it just
+keeps falling on screen.
 
 The person silhouette handed to collision is the **outline** of the matte
 (`cv2.findContours` -> `approxPolyDP` -> a chain of `pymunk.Segment`), not a
