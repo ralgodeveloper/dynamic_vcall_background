@@ -431,3 +431,54 @@ def test_a_landing_coin_does_not_bounce_back_out():
         world.step(DT)
         assert coin.body.velocity.y < 50.0, "a lying coin must not be launched upward"
         assert coin.lying
+
+
+def test_a_coin_landing_on_the_person_comes_to_rest():
+    """With the gripping surface it rests instead of sliding off."""
+    a = np.zeros((H, W), np.float32)
+    a[120:240, 40:280] = 1.0
+    mask = PersonMask(a)
+    world = _world()
+    world.set_body_geometry(mask)
+    coin = _one_coin(world)
+    coin.body.position = (160, 60)
+    for _ in range(int(1.5 / DT)):
+        world.set_body_geometry(mask)
+        world.step(DT)
+    assert coin.lying
+    assert coin.body.velocity.length < 3.0, "a landed coin must settle, not slide"
+    x0 = coin.body.position.x
+    for _ in range(int(1.0 / DT)):
+        world.set_body_geometry(mask)
+        world.step(DT)
+    assert abs(coin.body.position.x - x0) < 2.0, "a resting coin must stay put"
+
+
+def test_a_resting_coin_keeps_its_pose_when_the_matte_jitters():
+    """A live matte jitters a pixel or two every frame; the nearest outline
+    segment under a resting coin flips between neighbours and used to swing the
+    resting normal (and the drawn lie) by tens of degrees per frame."""
+    def mask(dy, dx=0):
+        a = np.zeros((H, W), np.float32)
+        a[120 + dy:240, 40 + dx:280 + dx] = 1.0
+        return PersonMask(a)
+
+    world = _world()
+    world.set_body_geometry(mask(0))
+    coin = _one_coin(world)
+    coin.body.position = (160, 60)
+    for _ in range(int(1.5 / DT)):
+        world.set_body_geometry(mask(0))
+        world.step(DT)
+    assert coin.lying and coin.body.velocity.length < 3.0
+    nx, ny = coin.nx, coin.ny
+
+    worst = 0.0
+    for i in range(120):
+        dy = 3 if (i // 3) % 2 else -3          # > geometry_eps: outline rebuilt
+        world.set_body_geometry(mask(dy, dx=3 if (i // 2) % 2 else -3))
+        world.step(DT)
+        assert coin in world.coins()
+        if coin.lying:
+            worst = max(worst, math.hypot(coin.nx - nx, coin.ny - ny))
+    assert worst < 0.05, f"resting normal drifted by {worst:.2f} under matte jitter"

@@ -22,8 +22,9 @@ engine reports contacts every step (pre_solve), so:
 
 * while a coin touches the surface it LIES ON IT - the disc is held in the
   surface's plane (see "Lying flat" below) and the in-plane spin is frozen;
-* the surface is slippery, so a coin resting on a shoulder keeps sliding under
-  gravity and rolls off the edge;
+* the surface grips (high friction), so a coin that lands on a shoulder rests
+  there; only a slope steeper than the friction angle slides it off the edge,
+  and any residual slide dies out quickly (`slide_drag`);
 * once it has really left the silhouette - it is airborne again - it resumes
   tumbling.
 
@@ -112,6 +113,9 @@ class CoinWorld:
     # and the most steps one frame may take (a 0.05 s stall at 10 r/s is ~2)
     _SUBSTEP_TRAVEL = 0.4
     _MAX_SUBSTEPS = 8
+    # below this speed (px/s) a lying coin counts as at rest: its pose (the
+    # surface normal it lies on) is frozen instead of following matte noise
+    _REST_SPEED = 6.0
 
     def __init__(self, width: int, height: int, radius: float = 13.2,
                  gravity: float = 981, friction: float = 0.6,
@@ -121,7 +125,7 @@ class CoinWorld:
                  spin_rate: float = 14.0, spin_jitter: float = 6.0,
                  precession: float = 0.9, settle_rate: float = 18.0,
                  radius_jitter: float = 0.18, variants: int = 6,
-                 surface_friction: float = 0.18,
+                 surface_friction: float = 1.5, slide_drag: float = 8.0,
                  release_delay: float = 0.15,
                  proximity: float = 1.6,
                  lie_flatness: float = 0.32,
@@ -145,6 +149,7 @@ class CoinWorld:
         self.radius_jitter = float(min(max(radius_jitter, 0.0), 0.6))
         self.variants = int(max(1, variants))
         self.surface_friction = float(surface_friction)
+        self.slide_drag = max(0.0, float(slide_drag))
         self.release_delay = max(0.0, float(release_delay))
         self.proximity = max(1.0, float(proximity))
         # how thin a coin lying on a surface looks: |minor axis| / |major axis|
@@ -360,8 +365,15 @@ class CoinWorld:
                 # the surface it lies on: outward normal of the nearest edge
                 nx, ny = self._outward_normal(x, y, depth)
                 if coin.lying:
-                    # smooth: the nearest segment changes as the coin slides
-                    nx, ny = 0.55 * nx + 0.45 * coin.nx, 0.55 * ny + 0.45 * coin.ny
+                    if coin.body.velocity.length > self._REST_SPEED:
+                        # sliding: the nearest segment changes as it moves
+                        nx, ny = 0.55 * nx + 0.45 * coin.nx, 0.55 * ny + 0.45 * coin.ny
+                    else:
+                        # at rest: keep the pose. A live matte jitters a pixel
+                        # or two every frame and the nearest segment flips
+                        # between neighbours, which used to swing the resting
+                        # normal (and with it the drawn lie) by 60 deg+/frame
+                        nx, ny = coin.nx, coin.ny
                 norm = math.hypot(nx, ny) or 1.0
                 nx, ny = nx / norm, ny / norm
                 if -ny < self.support_normal:
@@ -389,7 +401,11 @@ class CoinWorld:
                 vx, vy_ = coin.body.velocity
                 out = vx * coin.nx + vy_ * coin.ny
                 if out > 0.0:
-                    coin.body.velocity = (vx - coin.nx * out, vy_ - coin.ny * out)
+                    vx, vy_ = vx - coin.nx * out, vy_ - coin.ny * out
+                # rolling friction: the slide of a lying coin dies out, so it
+                # comes to rest on the surface instead of drifting along it
+                damp = max(0.0, 1.0 - self.slide_drag * dt)
+                coin.body.velocity = (vx * damp, vy_ * damp)
                 # hold the disc in the surface's plane: along its squash axis
                 # (the surface normal) it shrinks to lie_flatness, keeping the
                 # face it already shows

@@ -15,7 +15,9 @@ All knobs are optional and overridable from the CLI as
   variants                  how many baked coin types (light/tint/emblem)
   depth_shade               how much far coins are darkened
   radius_jitter             per-coin size variation, fraction of coin_radius
-  surface_friction          how slippery the person is (low = slides off)
+  surface_friction          grip of the person's surface (high = coins rest,
+                            low = they slide off at once)
+  slide_drag                how fast a resting coin's slide dies out (1/s)
   settle_rate               how fast a landing coin eases into the lying pose (1/s)
   release_delay             seconds a coin keeps lying flat after contact is
                             lost (hides frame-to-frame matte jitter)
@@ -51,7 +53,8 @@ DEFAULTS = {
     "max_coins": 120,
     "spawn_rate": 6.0,       # coins per second
     "collision_model": "contours",
-    "surface_friction": 0.18,  # low: a coin landing on a shoulder slides off
+    "surface_friction": 1.5,   # high: a coin landing on the person rests there
+    "slide_drag": 8.0,         # 1/s: residual sliding dies in ~0.15 s
     # --- Tier 1: a flip you can actually see
     "spin_rate": 14.0,       # rad/s, ~2.2 flips per second
     "spin_jitter": 6.0,
@@ -106,6 +109,7 @@ class CoinRainEffect(Effect):
             precession=float(c["precession"]), settle_rate=float(c["settle_rate"]),
             radius_jitter=float(c["radius_jitter"]), variants=variants,
             surface_friction=float(c["surface_friction"]),
+            slide_drag=float(c["slide_drag"]),
             release_delay=float(c["release_delay"]),
             proximity=float(c["proximity"]),
             lie_flatness=float(c["lie_flatness"]),
