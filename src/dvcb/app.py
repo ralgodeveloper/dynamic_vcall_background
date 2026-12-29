@@ -102,7 +102,7 @@ def build_cfg(args) -> dict:
             "smoothing": args.smoothing,
             "refine": args.matte_refine,
             "mediapipe": {"model_path": None, "model": "mediapipe_selfie"},
-            "rvm": {"model_path": None, "downsample_ratio": 0.0},
+            "rvm": {"model_path": None, "downsample_ratio": 0.0, "max_dim": 640},
         },
         "output": {
             "backend": "preview" if args.preview else args.output,

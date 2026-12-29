@@ -113,13 +113,16 @@ class RvmSegmenter(Segmenter):
     opt-in and the weights are not bundled with dvcb - see the README.
 
     `downsample_ratio` is RVM's internal working resolution multiplier
-    (0 = auto: short side about 288 px). `max_dim` caps the input resolution
-    handed to the network (0 = the frame's own size).
+    (0 = auto: short side about 288 px of the network input). `max_dim` caps
+    the input resolution handed to the network (default 640: at 1280x720
+    feeding the raw frame more than doubles the time for no extra matte
+    detail, since the network works at a fraction of the input anyway; 0 =
+    the frame's own size).
     """
 
     def __init__(self, model_path: str | None = None,
                  models_dir: str = "models", auto_download: bool = True,
-                 downsample_ratio: float = 0.0, max_dim: int = 0,
+                 downsample_ratio: float = 0.0, max_dim: int = 640,
                  providers: Sequence[str] | None = None):
         self._ort = _require("onnxruntime",
                              "pip install onnxruntime  (or onnxruntime-gpu for CUDA)")
@@ -132,7 +135,7 @@ class RvmSegmenter(Segmenter):
         self.providers = [p for p in order if p in avail] or ["CPUExecutionProvider"]
         self._session = self._ort.InferenceSession(model_path, providers=self.providers)
         self.downsample_ratio = float(downsample_ratio or 0.0)
-        self.max_dim = int(max_dim or 0)
+        self.max_dim = int(max_dim or 0)   # 0 = feed the frame at its own size
         self._rec: list | None = None
 
     @staticmethod
@@ -157,7 +160,8 @@ class RvmSegmenter(Segmenter):
 
         if self._rec is None:
             self._rec = [np.zeros((1, 1, 1, 1), np.float32) for _ in range(4)]
-        ratio = self.downsample_ratio or self.auto_downsample_ratio(h, w)
+        sh, sw = src.shape[2], src.shape[3]
+        ratio = self.downsample_ratio or self.auto_downsample_ratio(sh, sw)
         feed = {
             "src": src,
             "r1i": self._rec[0], "r2i": self._rec[1],
@@ -196,7 +200,7 @@ def build_segmenter(cfg: dict) -> Segmenter:
             models_dir=m.get("dir", "models"),
             auto_download=m.get("auto_download", True),
             downsample_ratio=r.get("downsample_ratio", 0.0),
-            max_dim=r.get("max_dim", 0),
+            max_dim=r.get("max_dim", 640),
         )
     if kind != "mediapipe":
         raise ValueError(f"unknown segmenter {kind!r}; known: mediapipe, rvm")
