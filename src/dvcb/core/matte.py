@@ -10,11 +10,13 @@ recover the detail:
   collapses to a 1-2 px anti-aliased edge that sits on the image edge.
 * `clean_matte` - removes specks (connected components far smaller than a
   person) and fills small enclosed holes, so a stray alpha blob cannot become
-  a surface the physics treats as solid.
+  a surface the physics treats as solid. The component search runs at half
+  resolution: a speck threshold is 0.2% of the frame, far coarser than the
+  2x reduction, so the result is identical and the cost is a quarter.
 
-There is no per-pixel Python loop anywhere here; everything is OpenCV or a
-vectorised numpy expression. Timings at 640x480 on a laptop CPU are in
-`scripts/matte_bench.py` (measured: refine ~2 ms, clean ~1 ms).
+There is no per-pixel Python loop anywhere here; everything is OpenCV or an
+in-place numpy expression. Timings at 640x480 on a laptop CPU are in
+`scripts/matte_bench.py`.
 """
 from __future__ import annotations
 
@@ -40,9 +42,9 @@ def refine_edges(alpha: np.ndarray, bgr: np.ndarray, strength: float = 1.0,
     edge rather than on the coarse matte's 50% line).
 
     This is the "fast guided filter" variant: the coefficient fields a, b are
-    computed from a `subsample`x1/subsample downsampled guide and matte, then
-    applied to the full-resolution guide (`q = a*I + b`), so the edge detail
-    comes from the frame and the cost is 1/16 of the naive filter.
+    computed from a `subsample`x downsampled guide and matte, then applied to
+    the full-resolution guide (`q = a*I + b`), so the edge detail comes from
+    the frame and the cost is 1/16 of the naive filter.
 
     The guided filter alone leaves a faint skirt of low alpha on the
     background side of the edge (measured 7% at 10 px away on a step test),
@@ -58,10 +60,12 @@ def refine_edges(alpha: np.ndarray, bgr: np.ndarray, strength: float = 1.0,
     k = float(strength)
     if k <= 0.0:
         return p
-    guide = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY).astype(np.float32) * np.float32(1.0 / 255.0)
+    guide = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    guide *= np.float32(1.0 / 255.0)
     h, w = p.shape[:2]
     s = max(1, int(subsample))
-    if s > 1 and radius >= 2:
+    fast = s > 1 and radius >= 2
+    if fast:
         sw, sh = max(1, (w + s - 1) // s), max(1, (h + s - 1) // s)
         g = cv2.resize(guide, (sw, sh), interpolation=cv2.INTER_AREA)
         q = cv2.resize(p, (sw, sh), interpolation=cv2.INTER_AREA)
@@ -76,20 +80,30 @@ def refine_edges(alpha: np.ndarray, bgr: np.ndarray, strength: float = 1.0,
     a = cov_ip / (var_i + np.float32(eps))
     b = mean_p - a * mean_i
 
-    if s > 1 and radius >= 2:
+    if fast:
         a = cv2.resize(a, (w, h), interpolation=cv2.INTER_LINEAR)
         b = cv2.resize(b, (w, h), interpolation=cv2.INTER_LINEAR)
-    out = a * guide + b
+        out = cv2.multiply(a, guide)
+        cv2.add(out, b, dst=out)
+    else:
+        out = cv2.multiply(a, guide)
+        cv2.add(out, b, dst=out)
     if contrast != 1.0:
-        out = (out - np.float32(0.5)) * np.float32(contrast) + np.float32(0.5)
+        np.subtract(out, 0.5, out=out)
+        np.multiply(out, contrast, out=out)
+        np.add(out, 0.5, out=out)
     np.clip(out, 0.0, 1.0, out=out)
     if k >= 1.0:
         return out
-    return p + np.float32(k) * (out - p)
+    np.subtract(out, p, out=out)
+    out *= np.float32(k)
+    np.add(out, p, out=out)
+    return out
 
 
 def clean_matte(alpha: np.ndarray, min_area_frac: float = 0.002,
-                max_hole_frac: float = 0.0005, threshold: float = 0.5) -> np.ndarray:
+                max_hole_frac: float = 0.0005, threshold: float = 0.5,
+                half_res: bool = True) -> np.ndarray:
     """Drop specks and fill small holes in the matte.
 
     A connected region of person smaller than `min_area_frac` of the frame is
@@ -97,31 +111,51 @@ def clean_matte(alpha: np.ndarray, min_area_frac: float = 0.002,
     person smaller than `max_hole_frac` of the frame is filled to 1. A real
     raised hand or a gap between arm and torso is far above both limits at
     640x480 (min area ~600 px, max hole ~150 px).
+
+    With `half_res` the component search runs on a 2x downsampled copy and the
+    result is mapped back; only whole components are affected, so the outcome
+    is the same and connectedComponents costs a quarter.
     """
     a = np.asarray(alpha, dtype=np.float32)
     h, w = a.shape[:2]
-    frame_px = float(h * w)
+    binary = (a >= threshold).astype(np.uint8)
+    half = bool(half_res) and min(h, w) >= 32
+    if half:
+        hw, hh = max(1, w // 2), max(1, h // 2)
+        work = (cv2.resize(binary, (hw, hh), interpolation=cv2.INTER_AREA) > 0).astype(np.uint8)
+        fpx = float(hw * hh)
+    else:
+        work, fpx = binary, float(h * w)
+
+    def _unresize(m: np.ndarray) -> np.ndarray:
+        """Map a half-resolution boolean mask back to the frame size."""
+        if not half:
+            return m
+        return cv2.resize(m.astype(np.uint8), (w, h),
+                          interpolation=cv2.INTER_NEAREST).astype(bool)
 
     # specks: keep only components of at least min_area_frac of the frame
-    n, labels, stats, _ = cv2.connectedComponentsWithStats(
-        (a >= threshold).astype(np.uint8), connectivity=8)
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(work, connectivity=8)
     if n > 2:
-        keep = stats[:, cv2.CC_STAT_AREA] >= max(1.0, min_area_frac * frame_px)
+        keep = stats[:, cv2.CC_STAT_AREA] >= max(1.0, min_area_frac * fpx)
         keep[0] = False                      # label 0 is background
         if not keep.all():
-            a = a * keep[labels].astype(np.float32)
+            drop = _unresize(~keep[labels])
+            a = np.where(drop, np.float32(0.0), a)
 
     # holes: enclosed background regions smaller than max_hole_frac
-    n, labels, stats, _ = cv2.connectedComponentsWithStats(
-        (a < threshold).astype(np.uint8), connectivity=4)
+    # (always at full resolution: a hole is small enough that the 2x
+    # quantisation of the speck pass would inflate it past the limit)
+    holes = (a < threshold).astype(np.uint8)
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(holes, connectivity=4)
     if n > 1:
         x = stats[:, cv2.CC_STAT_LEFT]
         y = stats[:, cv2.CC_STAT_TOP]
         ww = stats[:, cv2.CC_STAT_WIDTH]
-        hh = stats[:, cv2.CC_STAT_HEIGHT]
-        fill = (stats[:, cv2.CC_STAT_AREA] <= max_hole_frac * frame_px)
-        fill &= ~((x == 0) | (y == 0) | (x + ww >= w) | (y + hh >= h))
+        hh_ = stats[:, cv2.CC_STAT_HEIGHT]
+        fill = stats[:, cv2.CC_STAT_AREA] <= max_hole_frac * float(h * w)
+        fill &= ~((x == 0) | (y == 0) | (x + ww >= w) | (y + hh_ >= h))
         fill[0] = False
         if fill.any():
-            a = np.maximum(a, fill[labels].astype(np.float32))
+            a = np.where(fill[labels], np.float32(1.0), a)
     return a

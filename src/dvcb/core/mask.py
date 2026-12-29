@@ -47,10 +47,10 @@ class PersonMask:
                 strong = self.alpha >= high
                 weak = (self.alpha >= low).astype(np.uint8)
                 n, labels = cv2.connectedComponents(weak, connectivity=8)
-                keep = np.zeros(n, dtype=bool)
-                keep[np.unique(labels[strong])] = True
-                keep[0] = False
-                self._binary = keep[labels].astype(np.uint8)
+                present = np.zeros(n, dtype=bool)
+                present[labels[strong]] = True
+                present[0] = False
+                self._binary = present[labels].astype(np.uint8)
         return self._binary
 
     def heightfield(self) -> np.ndarray:
@@ -126,15 +126,21 @@ class MaskSmoother:
         if gray is not None and self._gray is not None and self._gray.shape == gray.shape:
             # blur the difference in 8-bit (cheap, and it widens the moving
             # region so a moving contour leaves no thin trailing edge)
-            diff = cv2.blur(cv2.absdiff(gray, self._gray), (9, 9)).astype(np.float32)
+            diff = cv2.blur(cv2.absdiff(gray, self._gray), (9, 9))
             span = max(1.0, self.motion_scale - self.motion_floor)
-            motion = np.minimum(np.maximum(diff - np.float32(self.motion_floor), 0.0)
-                                * np.float32(1.0 / span), 1.0)
-            w = ka * (1.0 - motion)
+            # w = ka * (1 - clip((diff - floor) / span, 0, 1)), clipped to [0, ka]
+            w = cv2.multiply(diff, float(-self.alpha / span), dtype=cv2.CV_32F)
+            w += np.float32(self.alpha * (1.0 + self.motion_floor / span))
+            np.clip(w, 0.0, float(ka), out=w)
         else:
-            w = ka
-        # state = w*state + (1-w)*a, written to touch memory once per term
-        self._state = a + w * (self._state - a)
+            w = None
+        # state = a + w * (state - a), in place
+        tmp = self._state - a
+        if w is None:
+            tmp *= float(ka)
+        else:
+            cv2.multiply(tmp, w, dst=tmp)
+        cv2.add(a, tmp, dst=self._state)
         self._gray = gray
         return self._state
 
