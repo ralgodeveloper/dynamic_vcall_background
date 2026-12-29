@@ -16,7 +16,9 @@ Zoom sees an ordinary webcam.
         |
     Segmenter        (segmentation.py) BGR -> PersonMask   [MediaPipe]
         |
-    MaskSmoother     (mask.py)         EMA to remove frame-to-frame jitter
+    MatteRefiner     (matte.py)        guided-filter edge refinement, cleanup
+        |
+    MaskSmoother     (mask.py)         motion-adaptive EMA, hysteresis cut
         |
     Effect[]         (features/*)      update(dt, mask, frame); draw layers
         |
