@@ -60,6 +60,8 @@ def report(cfg: dict | None = None) -> int:
     print("\n-- person matte --")
     mp = _has_module("mediapipe")
     print(f"  mediapipe           {'OK' if mp else 'MISSING  (run: pip install -e .)'}")
+    ort = _has_module("onnxruntime")
+    print(f"  onnxruntime         {'OK' if ort else 'not installed (only needed for --segmenter rvm)'}")
 
     print("\n-- virtual camera driver --")
     if not _has_module("pyvirtualcam"):
@@ -80,7 +82,8 @@ def report(cfg: dict | None = None) -> int:
     for name, spec in models.MODELS.items():
         p = Path(mdir) / spec["filename"]
         state = "present" if p.exists() else "missing (auto-download on first use)"
-        print(f"  {name:22s} {state}")
+        lic = f"  [{spec['license']}]" if spec.get("license") else ""
+        print(f"  {name:22s} {state}{lic}")
 
     print("\n-- next step --")
     if not mp:

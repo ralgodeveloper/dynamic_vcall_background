@@ -14,7 +14,7 @@ Zoom sees an ordinary webcam.
 
     FrameSource      (capture.py)      webcam -> BGR frame
         |
-    Segmenter        (segmentation.py) BGR -> PersonMask   [MediaPipe]
+    Segmenter        (segmentation.py) BGR -> PersonMask   [MediaPipe; optional RVM]
         |
     MatteRefiner     (matte.py)        guided-filter edge refinement, cleanup
         |

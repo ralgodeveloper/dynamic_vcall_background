@@ -18,6 +18,14 @@ MODELS = {
         "sha256": "191ac9529ae506ee0beefa6b2c945a172dab9d07d1e802a290a4e4038226658b",
         "size_hint": 249_537,
     },
+    "rvm_mobilenetv3": {
+        "url": "https://github.com/PeterL1n/RobustVideoMatting/releases/download/"
+               "v1.0.0/rvm_mobilenetv3_fp32.onnx",
+        "filename": "rvm_mobilenetv3_fp32.onnx",
+        "sha256": "88d4531297118f595bf2fd60f6f566aec2e559393802d1f436c380f0cbbd2828",
+        "size_hint": 14_975_696,
+        "license": "GPL-3.0 (Robust Video Matting, PeterL1n) - opt-in only",
+    },
 }
 
 

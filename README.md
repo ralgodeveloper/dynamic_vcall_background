@@ -110,6 +110,7 @@ relative to the current directory (so the downloaded model cache stays put).
 | `--capture-backend` | auto | auto / dshow / msmf |
 | `--smoothing` | 0.5 | matte EMA smoothing, 0–1 |
 | `--matte-refine` | 1.0 | edge-aware matte refinement strength, 0–1 (0 = off) |
+| `--segmenter` | mediapipe | person matte backend: `mediapipe` (CPU, Apache-2.0) or `rvm` (ONNX Runtime, GPL-3.0 model) |
 | `--models-dir` | models | model cache directory |
 | `--no-auto-download` | off | never fetch a missing model |
 | `--output` | preview | preview / virtualcam |
@@ -125,6 +126,28 @@ relative to the current directory (so the downloaded model cache stays put).
 | `--list-effects` | — | print registered effect names and exit |
 
 ---
+
+### Optional: Robust Video Matting (`--segmenter rvm`)
+
+RVM is a video matting network: it carries recurrent state between frames
+(temporally stable, soft hair edges). It is **opt-in** and needs two things
+that are not installed by default:
+
+```powershell
+python -m pip install onnxruntime          # CPU; or onnxruntime-gpu for CUDA
+python -m dvcb --segmenter rvm --preview   # fetches models/rvm_mobilenetv3_fp32.onnx (~15 MB)
+```
+
+GPU works too: with `onnxruntime-gpu` (pinned `>=1.26,<1.27` for CUDA 12.8 +
+cuDNN 9 on Windows) the CUDA provider is picked automatically, then DirectML,
+then CPU.
+
+**Licence note.** RVM's code and weights are **GPL-3.0** (unlike MediaPipe /
+MODNet, which are Apache-2.0). dvcb does not bundle the weights: they are
+downloaded from the RVM GitHub release on first use, and only when you pass
+`--segmenter rvm`. If you distribute a build with RVM enabled, the GPL
+applies to that distribution — use the default `mediapipe` backend to stay
+Apache-2.0.
 
 ## Troubleshooting
 
@@ -148,6 +171,5 @@ relative to the current directory (so the downloaded model cache stays put).
 ## Status
 
 Working end to end on the CPU: capture -> MediaPipe person mask -> coin
-physics -> composite -> preview / virtual camera. GPU inference was removed:
-on an Intel Arc iGPU the DirectML RVM path measured slower than MediaPipe's
-CPU XNNPACK matte (34 ms vs 26 ms at 640x480, 53 ms vs 15 ms at 720p).
+physics -> composite -> preview / virtual camera. RVM is available as an
+optional backend (`--segmenter rvm`, needs `onnxruntime`), see above.

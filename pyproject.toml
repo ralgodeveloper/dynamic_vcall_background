@@ -15,6 +15,10 @@ dependencies = [
     "mediapipe",          # person matte (CPU)
 ]
 
+[project.optional-dependencies]
+# Optional matte backends. RVM (Robust Video Matting) is GPL-3.0 - opt-in only.
+rvm = ["onnxruntime>=1.20"]
+
 [project.scripts]
 dvcb = "dvcb.app:main"
 

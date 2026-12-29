@@ -52,6 +52,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--capture-backend", default="auto",
                    choices=["auto", "dshow", "msmf"])
 
+    p.add_argument("--segmenter", default="mediapipe",
+                   choices=["mediapipe", "rvm"],
+                   help="person matte backend; rvm needs onnxruntime (GPL-3.0 model)")
     p.add_argument("--smoothing", type=float, default=0.5,
                    help="alpha-matte EMA smoothing, 0-1")
     p.add_argument("--matte-refine", type=float, default=1.0,
@@ -95,9 +98,11 @@ def build_cfg(args) -> dict:
         "models": {"dir": args.models_dir,
                    "auto_download": not args.no_auto_download},
         "segmentation": {
+            "segmenter": args.segmenter,
             "smoothing": args.smoothing,
             "refine": args.matte_refine,
             "mediapipe": {"model_path": None, "model": "mediapipe_selfie"},
+            "rvm": {"model_path": None, "downsample_ratio": 0.0},
         },
         "output": {
             "backend": "preview" if args.preview else args.output,

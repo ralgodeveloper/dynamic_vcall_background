@@ -1,11 +1,14 @@
-"""Person matte provider (MediaPipe, CPU).
+"""Person matte providers.
 
-The rest of the pipeline only ever sees a PersonMask.
+Default: MediaPipe selfie segmentation (CPU). Optional: Robust Video Matting
+(RVM) on ONNX Runtime (CUDA / DirectML / CPU) for a better, temporally stable
+matte - see RvmSegmenter. The rest of the pipeline only ever sees a PersonMask.
 """
 from __future__ import annotations
 
 import importlib
 from abc import ABC, abstractmethod
+from typing import Sequence
 
 import cv2
 import numpy as np
@@ -96,10 +99,107 @@ class MediaPipeSegmenter(Segmenter):
             pass
 
 
+class RvmSegmenter(Segmenter):
+    """Robust Video Matting (ONNX Runtime) - recurrent video matting.
+
+    Unlike the MediaPipe selfie model, RVM is a video matting network: it
+    carries recurrent state from frame to frame, which is where its temporal
+    stability and soft (hair-level) edges come from. Frames must therefore be
+    fed in order; call reset() after a scene cut.
+
+    Optional backend. Needs `onnxruntime` (or `onnxruntime-gpu` for CUDA) and
+    the rvm_mobilenetv3 model, which is fetched from the upstream GitHub
+    release on first use. RVM's code and weights are GPL-3.0: this backend is
+    opt-in and the weights are not bundled with dvcb - see the README.
+
+    `downsample_ratio` is RVM's internal working resolution multiplier
+    (0 = auto: short side about 288 px). `max_dim` caps the input resolution
+    handed to the network (0 = the frame's own size).
+    """
+
+    def __init__(self, model_path: str | None = None,
+                 models_dir: str = "models", auto_download: bool = True,
+                 downsample_ratio: float = 0.0, max_dim: int = 0,
+                 providers: Sequence[str] | None = None):
+        self._ort = _require("onnxruntime",
+                             "pip install onnxruntime  (or onnxruntime-gpu for CUDA)")
+        if model_path is None:
+            model_path = str(ensure_model("rvm_mobilenetv3", models_dir, auto_download))
+        self.model_path = model_path
+        avail = list(self._ort.get_available_providers())
+        order = list(providers) if providers else [
+            "CUDAExecutionProvider", "DmlExecutionProvider", "CPUExecutionProvider"]
+        self.providers = [p for p in order if p in avail] or ["CPUExecutionProvider"]
+        self._session = self._ort.InferenceSession(model_path, providers=self.providers)
+        self.downsample_ratio = float(downsample_ratio or 0.0)
+        self.max_dim = int(max_dim or 0)
+        self._rec: list | None = None
+
+    @staticmethod
+    def auto_downsample_ratio(h: int, w: int, target_short_side: float = 288.0) -> float:
+        """Pick RVM's internal resolution so the short side is ~target px."""
+        return float(np.clip(target_short_side / float(min(h, w)), 0.1, 1.0))
+
+    def reset(self) -> None:
+        """Forget the recurrent state (scene cut / after a pause)."""
+        self._rec = None
+
+    def infer(self, bgr: np.ndarray) -> PersonMask:
+        h, w = bgr.shape[:2]
+        rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+        if self.max_dim and max(h, w) > self.max_dim:
+            sc = self.max_dim / float(max(h, w))
+            rgb = cv2.resize(rgb, (int(round(w * sc)), int(round(h * sc))),
+                             interpolation=cv2.INTER_AREA)
+        src = rgb.astype(np.float32)
+        src *= np.float32(1.0 / 255.0)
+        src = np.ascontiguousarray(src.transpose(2, 0, 1)[None])  # 1 x 3 x H x W
+
+        if self._rec is None:
+            self._rec = [np.zeros((1, 1, 1, 1), np.float32) for _ in range(4)]
+        ratio = self.downsample_ratio or self.auto_downsample_ratio(h, w)
+        feed = {
+            "src": src,
+            "r1i": self._rec[0], "r2i": self._rec[1],
+            "r3i": self._rec[2], "r4i": self._rec[3],
+            "downsample_ratio": np.array([ratio], np.float32),
+        }
+        out = self._session.run(None, feed)
+        pha = np.asarray(out[1], dtype=np.float32)
+        self._rec = [np.asarray(o, dtype=np.float32) for o in out[2:6]]
+        alpha = np.squeeze(pha)
+        if alpha.ndim != 2:
+            alpha = alpha.reshape(alpha.shape[-2], alpha.shape[-1])
+        if alpha.shape[:2] != (h, w):
+            alpha = cv2.resize(alpha, (w, h), interpolation=cv2.INTER_LINEAR)
+        return PersonMask(np.clip(alpha, 0.0, 1.0))
+
+    def close(self) -> None:
+        self._rec = None
+        session = getattr(self, "_session", None)
+        if session is not None and hasattr(session, "release"):
+            try:
+                session.release()
+            except Exception:
+                pass
+
+
 def build_segmenter(cfg: dict) -> Segmenter:
     """Factory used by the composition root."""
     s = cfg.get("segmentation", {})
     m = cfg.get("models", {})
+    kind = s.get("segmenter", "mediapipe")
+    if kind == "rvm":
+        r = s.get("rvm") or {}
+        return RvmSegmenter(
+            r.get("model_path"),
+            models_dir=m.get("dir", "models"),
+            auto_download=m.get("auto_download", True),
+            downsample_ratio=r.get("downsample_ratio", 0.0),
+            max_dim=r.get("max_dim", 0),
+        )
+    if kind != "mediapipe":
+        raise ValueError(f"unknown segmenter {kind!r}; known: mediapipe, rvm")
     return MediaPipeSegmenter(
         (s.get("mediapipe") or {}).get("model_path"),
         models_dir=m.get("dir", "models"),
