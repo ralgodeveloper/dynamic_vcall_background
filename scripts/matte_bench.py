@@ -53,7 +53,7 @@ def sequence_stats(alphas, frames, smoothing, motion_adaptive):
         areas.append(float((cur >= 0.5).mean()))
         if prev is not None:
             diffs.append(float(np.abs(cur - prev).mean()))
-        prev = cur
+        prev = cur.copy()
     return float(np.mean(diffs)), float(np.std(areas))
 
 
