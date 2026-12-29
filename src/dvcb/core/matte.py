@@ -31,8 +31,7 @@ def _box(img: np.ndarray, radius: int) -> np.ndarray:
 
 def refine_edges(alpha: np.ndarray, bgr: np.ndarray, strength: float = 1.0,
                  radius: int = 4, eps: float = 1e-3,
-                 contrast: float = 2.0, subsample: int = 4,
-                 blur_guide: bool = True) -> np.ndarray:
+                 contrast: float = 2.0, subsample: int = 4) -> np.ndarray:
     """Edge-aware refinement of a soft matte, guided by the frame.
 
     Implements the guided filter (He et al.) on the grayscale frame: every
@@ -53,10 +52,6 @@ def refine_edges(alpha: np.ndarray, bgr: np.ndarray, strength: float = 1.0,
     0.5`. The contrast is folded into the coefficients, so it costs nothing
     at full resolution. 1.0 keeps the guided-filter output untouched.
 
-    `blur_guide` smooths the grayscale guide with a 3x3 box first: the full
-    resolution `a*I` term otherwise injects per-pixel sensor noise straight
-    into alpha (measured: +30% frame-to-frame matte flicker without it).
-
     `strength` (0..1) blends towards the refined matte; 0 returns the input
     unchanged. `radius` is the guided filter window in pixels of the frame and
     `eps` the regularisation of the local variance - small values follow the
@@ -66,10 +61,7 @@ def refine_edges(alpha: np.ndarray, bgr: np.ndarray, strength: float = 1.0,
     k = float(strength)
     if k <= 0.0:
         return p
-    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
-    if blur_guide:
-        gray = cv2.blur(gray, (3, 3))
-    guide = gray.astype(np.float32)
+    guide = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY).astype(np.float32)
     guide *= np.float32(1.0 / 255.0)
     h, w = p.shape[:2]
     s = max(1, int(subsample))
