@@ -68,7 +68,7 @@ default; see `python -m dvcb -h` and the README flag table.
 ## Features are resolved by name
 
 `dvcb.features.registry` maps a name -> class. The CLI (`--effects`,
-`--disable-effect`, `--opt`) selects and configures effects by name. `app.py`
+`--list-effects`) selects effects by name. `app.py`
 (the composition root) imports the feature packages and builds them. The core
 never sees a feature class.
 
@@ -105,7 +105,7 @@ Rules that protect it:
 See the comparison in the project discussion. Summary: prefer **UnityCapture**
 (small, RGBA, multiple instances, MIT) over **OBS Virtual Camera** (bundled
 with a ~500 MB suite, single instance, YUV 4:2:0). `pyvirtualcam` speaks both;
-only the `--driver` flag changes. Windows 11 also has a first-party
+the sink tries UnityCapture first and falls back to OBS automatically. Windows 11 also has a first-party
 `MFCreateVirtualCamera` API, but it requires a C++/COM media source.
 
 ## Persistence note

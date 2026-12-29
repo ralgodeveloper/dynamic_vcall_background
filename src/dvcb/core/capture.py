@@ -35,7 +35,7 @@ class WebcamSource(FrameSource):
     """cv2.VideoCapture wrapper."""
 
     def __init__(self, device: int = 0, width: int = 1280, height: int = 720,
-                 fps: float = 60.0, backend: str = "auto"):
+                 fps: float | None = None, backend: str = "auto"):
         api = _resolve_backend(backend)
         cap = cv2.VideoCapture(device, api)
         if not cap.isOpened() and api != cv2.CAP_ANY:
@@ -45,10 +45,20 @@ class WebcamSource(FrameSource):
             raise RuntimeError(f"cannot open camera {device} (backend={backend!r})")
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
-        cap.set(cv2.CAP_PROP_FPS, fps)
+        if fps:
+            cap.set(cv2.CAP_PROP_FPS, fps)
         cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         self._cap = cap
         self.device = device
+
+    @property
+    def fps(self) -> float:
+        """The camera's own frame rate (the camera paces the loop, not a flag)."""
+        try:
+            v = float(self._cap.get(cv2.CAP_PROP_FPS))
+        except Exception:
+            v = 0.0
+        return v if 1.0 < v < 240.0 else 30.0
 
     def read(self) -> np.ndarray:
         ok, frame = self._cap.read()
@@ -69,6 +79,5 @@ def build_source(cfg: dict) -> FrameSource:
         device=c.get("device", 0),
         width=cfg["pipeline"]["width"],
         height=cfg["pipeline"]["height"],
-        fps=cfg["pipeline"]["fps"],
         backend=c.get("backend", "auto"),
     )

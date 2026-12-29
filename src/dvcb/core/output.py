@@ -23,20 +23,37 @@ class FrameSink(ABC):
 class VirtualCameraSink(FrameSink):
     """pyvirtualcam sink (UnityCapture or OBS virtual camera)."""
 
+    # Tried in order when no driver is given: UnityCapture first (the
+    # recommended install), then OBS's virtual camera.
+    DRIVERS = (("unitycapture", "Unity Video Capture"),
+               ("obs", "OBS Virtual Camera"))
+
     def __init__(self, width: int, height: int, fps: float,
-                 driver: str = "unitycapture",
-                 device: str = "Unity Video Capture"):
+                 driver: str | None = None, device: str | None = None):
         try:
             import pyvirtualcam
         except ImportError as exc:
             raise RuntimeError("pyvirtualcam is not installed; run: pip install -e .") from exc
         self._pvc = pyvirtualcam
-        self._cam = pyvirtualcam.Camera(
-            width=width, height=height, fps=fps,
-            fmt=pyvirtualcam.PixelFormat.RGB,
-            backend=driver, device=device,
-        )
-        self.device = getattr(self._cam, "device", device)
+        candidates = [(driver, device)] if driver else list(self.DRIVERS)
+        errors = []
+        for drv, dev in candidates:
+            if dev is None:
+                dev = next((d for k, d in self.DRIVERS if k == drv), None)
+            try:
+                self._cam = pyvirtualcam.Camera(
+                    width=width, height=height, fps=fps,
+                    fmt=pyvirtualcam.PixelFormat.RGB,
+                    backend=drv, device=dev,
+                )
+                self.device = getattr(self._cam, "device", dev)
+                self.driver = drv
+                return
+            except Exception as exc:            # backend not installed
+                errors.append(f"{drv}: {exc}")
+        raise RuntimeError("no virtual camera driver available ("
+                           + "; ".join(errors) + "); install UnityCapture or "
+                           "OBS, or drop --virtualcam to use the preview window")
 
     def send(self, frame: np.ndarray) -> None:
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
@@ -71,13 +88,10 @@ class PreviewSink(FrameSink):
             pass
 
 
-def build_sink(cfg: dict, preview: bool = False) -> FrameSink:
+def build_sink(cfg: dict, fps: float = 30.0) -> FrameSink:
     """Factory used by the composition root."""
     p = cfg["pipeline"]
-    if preview or cfg.get("output", {}).get("backend") == "preview":
+    if cfg.get("output", {}).get("backend") != "virtualcam":
         return PreviewSink()
-    vc = cfg.get("output", {}).get("virtualcam", {})
-    driver = vc.get("driver", "unitycapture")
-    device = vc.get("device") or (
-        "OBS Virtual Camera" if driver == "obs" else "Unity Video Capture")
-    return VirtualCameraSink(p["width"], p["height"], p["fps"], driver, device)
+    # No driver/device flags: VirtualCameraSink picks UnityCapture, then OBS.
+    return VirtualCameraSink(p["width"], p["height"], fps)

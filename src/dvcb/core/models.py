@@ -40,8 +40,8 @@ def ensure_model(name: str, models_dir: str = "models",
         return dest
     if not auto_download:
         raise FileNotFoundError(
-            f"model {name!r} is missing at {dest} and auto-download is off. "
-            f"Enable models.auto_download in config, or run: python -m dvcb doctor"
+            f"model {name!r} is missing at {dest} and auto-download is off; "
+            f"run: python -m dvcb doctor"
         )
     dest.parent.mkdir(parents=True, exist_ok=True)
     _download(spec["url"], dest)

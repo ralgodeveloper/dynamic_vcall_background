@@ -14,7 +14,8 @@ def test_on_schedule_returns_the_fixed_dt():
 
 
 def test_behind_schedule_returns_measured_elapsed_time():
-    """A 30 fps camera under --fps 60: the loop really takes ~1/30 s, so the
+    """A 30 fps camera under a nominal 60 fps clock: the loop really takes
+    ~1/30 s, so the
     effects must get ~1/30 s, not 1/60 s (otherwise everything runs at half
     speed). The first tick of a slow loop is clamped to MAX_DT_MULTIPLE."""
     clock = FrameClock(60.0)

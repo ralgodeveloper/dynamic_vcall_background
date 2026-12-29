@@ -5,8 +5,8 @@ Coins spawn above the frame, fall under gravity, land on the person silhouette
 over the person. There is no behind-the-body layer: an airborne coin that ends
 up inside the silhouette is dropped, never shown in front of the body.
 
-All knobs are optional and overridable from the CLI as
-``--opt coin_rain.<key>=<value>``:
+All knobs are optional and live in DEFAULTS below (no CLI flags, no config
+file - edit the dict if you need to experiment):
 
   spin_rate / spin_jitter   tumble speed in rad/s (how fast a coin flips)
   precession                how fast the tumble axis wobbles
@@ -74,7 +74,7 @@ DEFAULTS = {
     "radius_jitter": 0.18,   # +/-18% radius per coin
     "depth_shade": 0.18,     # far coins are up to 18% darker
     # accurate linear-light blending costs ~4.7x the blit time and only shows on
-    # the 1-2px antialiased rim, so it is opt-in (--opt coin_rain.gamma_correct=true)
+    # the 1-2px antialiased rim, so it is off by default (edit DEFAULTS to try)
     "gamma_correct": False,
 }
 

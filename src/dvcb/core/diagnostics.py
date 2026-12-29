@@ -89,5 +89,5 @@ def report(cfg: dict | None = None) -> int:
     if not mp:
         print("  pip install -e .")
     else:
-        print("  python -m dvcb --preview")
+        print("  python -m dvcb")
     return 0

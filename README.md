@@ -18,7 +18,7 @@ the top, land on your shoulders, and slide off.
 
 ### 0 · Prerequisites
 
-- **Windows 11**, 64-bit (developed there; Linux/macOS works for `--preview`)
+- **Windows 11**, 64-bit (developed there; Linux/macOS works for the preview window)
 - **Python 3.10+** (64-bit) — check with `python --version`
 
 ### 1 · Get the project
@@ -69,61 +69,59 @@ or, without activating, call the venv's interpreter directly (and it also has a
 `dvcb` console script installed):
 
 ```powershell
-.venv\Scripts\python -m dvcb --preview
-.venv\Scripts\dvcb --preview
+.venv\Scripts\python -m dvcb
+.venv\Scripts\dvcb
 ```
 
 With the venv active:
 
 ```powershell
-# local preview window (no Zoom, no driver)
-python -m dvcb --preview
+# local preview window (no Zoom, no driver) - this is the default
+python -m dvcb
 
 # into Zoom through the virtual camera
-python -m dvcb --output virtualcam
+python -m dvcb --virtualcam
 
 # blurred background
-python -m dvcb --preview --background blur --blur-sigma 10
+python -m dvcb --background blur
 
-# only the coin feature, tuned
-python -m dvcb --preview --effects coin_rain --opt coin_rain.spawn_rate=10 --opt coin_rain.coin_radius=26
+# only the coin feature
+python -m dvcb --effects coin_rain
+
+# RVM matte at 640x480 (see the RVM section below)
+python -m dvcb --segmenter rvm --width 640 --height 480
 
 # list registered effects
 python -m dvcb --list-effects
 ```
 
 Zoom settings (once): **Camera** = `Unity Video Capture` (or `OBS Virtual
-Camera`), **Virtual Background** = **None**.
+Camera`, picked automatically), **Virtual Background** = **None**.
 
 `Ctrl+C` stops the pipeline.
 
-Run from the project root: `--models-dir` defaults to `models`, which is resolved
-relative to the current directory (so the downloaded model cache stays put).
+Run from the project root: the model cache is `models/` relative to the current
+directory (so the downloaded models stay put).
 
 ### Flags
 
 | Flag | Default | Meaning |
 |---|---|---|
 | `--width` / `--height` | 1280 / 720 | frame size |
-| `--fps` | 60 | target frame rate |
 | `--camera` | 0 | webcam index |
-| `--capture-backend` | auto | auto / dshow / msmf |
-| `--smoothing` | 0.5 | matte EMA smoothing, 0–1 |
-| `--matte-refine` | 1.0 | edge-aware matte refinement strength, 0–1 (0 = off) |
 | `--segmenter` | mediapipe | person matte backend: `mediapipe` (CPU, Apache-2.0) or `rvm` (ONNX Runtime, GPL-3.0 model) |
-| `--models-dir` | models | model cache directory |
-| `--no-auto-download` | off | never fetch a missing model |
-| `--output` | preview | preview / virtualcam |
-| `--preview` | — | alias for `--output preview` |
-| `--driver` | unitycapture | unitycapture / obs |
-| `--vcam-device` | Unity Video Capture | virtual camera device name |
-| `--background` | keep | blur / keep / replace |
+| `--matte-refine` | 1.0 | edge-aware matte refinement strength, 0–1 (0 = off) |
+| `--virtualcam` | off | feed the virtual camera (UnityCapture, else OBS) instead of the preview window |
+| `--background` | keep | keep / blur / replace |
 | `--background-image` | none | image path for `replace` |
 | `--blur-sigma` | 10 | blur strength |
 | `--effects` | all registered | comma list to enable |
-| `--disable-effect` | — | disable one effect (repeatable) |
-| `--opt EFFECT.KEY=VALUE` | — | override an effect config value (repeatable) |
 | `--list-effects` | — | print registered effect names and exit |
+
+Everything else is a fixed default in code: frame pacing is the camera's own
+frame rate, capture backend is auto, matte smoothing is 0.5, model cache is
+`models/` with auto-download on, and per-effect knobs live in each effect's
+`DEFAULTS` dict.
 
 ---
 
@@ -135,7 +133,7 @@ that are not installed by default:
 
 ```powershell
 python -m pip install onnxruntime          # CPU; or onnxruntime-gpu for CUDA
-python -m dvcb --segmenter rvm --preview   # fetches models/rvm_mobilenetv3_fp32.onnx (~15 MB)
+python -m dvcb --segmenter rvm             # fetches models/rvm_mobilenetv3_fp32.onnx (~15 MB)
 ```
 
 GPU works too: with `onnxruntime-gpu` (pinned `>=1.26,<1.27` for CUDA 12.8 +
@@ -156,7 +154,7 @@ Apache-2.0.
 | `python` not found | try `py -3`, or reinstall Python with "Add to PATH" |
 | `No module named dvcb` | run from the project root after `pip install -e .` |
 | `missing dependency 'mediapipe'` | `python -m pip install -e .` |
-| No virtual camera in Zoom | install UnityCapture/OBS; check `--vcam-device` matches |
+| No virtual camera in Zoom | install UnityCapture/OBS; `python -m dvcb doctor` shows which driver was found |
 | Background still removed by Zoom | set Zoom Virtual Background to **None** |
 
 ---
