@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from dvcb.core.capture import WebcamSource  # noqa: E402
 from dvcb.core.mask import MaskSmoother, PersonMask  # noqa: E402
 from dvcb.core.matte import clean_matte, refine_edges  # noqa: E402
+from dvcb.core.pipeline import MATTE_MAX_DIM, MASK_HYSTERESIS  # noqa: E402
 from dvcb.core.segmentation import build_segmenter  # noqa: E402
 
 
@@ -65,8 +66,6 @@ def main(argv=None):
     ap.add_argument("--frames", type=int, default=30)
     ap.add_argument("--models-dir", default="models")
     ap.add_argument("--smoothing", type=float, default=0.5)
-    ap.add_argument("--hysteresis", type=float, default=0.06)
-    ap.add_argument("--matte-max-dim", type=int, default=640)
     args = ap.parse_args(argv)
 
     src = WebcamSource(args.camera, args.width, args.height, 30.0)
@@ -91,8 +90,8 @@ def main(argv=None):
     for a, f in zip(raw, frames):
         t0 = time.perf_counter()
         wf, wa = f, a
-        if args.matte_max_dim and max(h, w) > args.matte_max_dim:
-            sc = args.matte_max_dim / float(max(h, w))
+        if MATTE_MAX_DIM and max(h, w) > MATTE_MAX_DIM:
+            sc = MATTE_MAX_DIM / float(max(h, w))
             tw, th = max(2, int(round(w * sc))), max(2, int(round(h * sc)))
             wf = cv2.resize(f, (tw, th), interpolation=cv2.INTER_AREA)
             wa = cv2.resize(a, (tw, th), interpolation=cv2.INTER_AREA)
@@ -126,7 +125,7 @@ def main(argv=None):
 
     t0 = time.perf_counter()
     for a in cleaned:
-        PersonMask(a, hysteresis=args.hysteresis).binary()
+        PersonMask(a, hysteresis=MASK_HYSTERESIS).binary()
     t_hyst = (time.perf_counter() - t0) / n * 1000
 
     print(f"\nper-frame cost (ms): infer {t_infer:.2f}  scale {t_work:.2f}  "

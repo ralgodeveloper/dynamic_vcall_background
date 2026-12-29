@@ -56,14 +56,6 @@ def build_parser() -> argparse.ArgumentParser:
                    help="alpha-matte EMA smoothing, 0-1")
     p.add_argument("--matte-refine", type=float, default=1.0,
                    help="edge-aware matte refinement strength, 0-1 (0 = off)")
-    p.add_argument("--mask-hysteresis", type=float, default=0.06,
-                   help="silhouette hysteresis half-band, 0 = plain threshold")
-    p.add_argument("--no-mask-clean", action="store_true",
-                   help="keep specks and small holes in the matte")
-    p.add_argument("--no-motion-smoothing", action="store_true",
-                   help="use the plain EMA instead of motion-adaptive smoothing")
-    p.add_argument("--matte-max-dim", type=int, default=640,
-                   help="long-side resolution cap for matte refinement (0 = frame)")
 
     p.add_argument("--models-dir", default="models", help="model cache directory")
     p.add_argument("--no-auto-download", action="store_true",
@@ -105,10 +97,6 @@ def build_cfg(args) -> dict:
         "segmentation": {
             "smoothing": args.smoothing,
             "refine": args.matte_refine,
-            "hysteresis": args.mask_hysteresis,
-            "clean": not args.no_mask_clean,
-            "motion_adaptive": not args.no_motion_smoothing,
-            "max_dim": args.matte_max_dim,
             "mediapipe": {"model_path": None, "model": "mediapipe_selfie"},
         },
         "output": {
@@ -184,10 +172,6 @@ def main(argv: list[str] | None = None) -> int:
         clock=FrameClock(cfg["pipeline"]["fps"]),
         smoothing=cfg["segmentation"]["smoothing"],
         refine=cfg["segmentation"]["refine"],
-        clean=cfg["segmentation"]["clean"],
-        hysteresis=cfg["segmentation"]["hysteresis"],
-        motion_adaptive=cfg["segmentation"]["motion_adaptive"],
-        matte_max_dim=cfg["segmentation"]["max_dim"],
     )
     try:
         pipeline.setup()

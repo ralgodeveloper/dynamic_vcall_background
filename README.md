@@ -110,10 +110,6 @@ relative to the current directory (so the downloaded model cache stays put).
 | `--capture-backend` | auto | auto / dshow / msmf |
 | `--smoothing` | 0.5 | matte EMA smoothing, 0–1 |
 | `--matte-refine` | 1.0 | edge-aware matte refinement strength, 0–1 (0 = off) |
-| `--mask-hysteresis` | 0.06 | silhouette hysteresis half-band, 0 = plain threshold |
-| `--no-mask-clean` | off | keep specks and small holes in the matte |
-| `--no-motion-smoothing` | off | plain EMA instead of motion-adaptive smoothing |
-| `--matte-max-dim` | 640 | long-side cap for matte refinement (0 = frame size) |
 | `--models-dir` | models | model cache directory |
 | `--no-auto-download` | off | never fetch a missing model |
 | `--output` | preview | preview / virtualcam |

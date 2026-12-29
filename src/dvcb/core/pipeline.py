@@ -18,6 +18,11 @@ from .matte import clean_matte, refine_edges
 from .output import FrameSink
 from .segmentation import Segmenter
 
+# Fixed matte post-processing constants (not user-facing options: only the
+# refinement strength is exposed, as --matte-refine).
+MASK_HYSTERESIS = 0.06   # half-band around the 0.5 silhouette threshold
+MATTE_MAX_DIM = 640      # long-side cap of the matte refinement working image
+
 
 class Pipeline:
     """Drives one effect graph over a live frame source."""
@@ -26,9 +31,9 @@ class Pipeline:
                  effects: Sequence[Effect], compositor: Compositor,
                  sink: FrameSink, clock: FrameClock, smoothing: float = 0.5,
                  refine: float = 1.0, clean: bool = True,
-                 hysteresis: float = 0.06, motion_adaptive: bool = True,
+                 hysteresis: float = MASK_HYSTERESIS, motion_adaptive: bool = True,
                  refine_radius: int = 4, refine_eps: float = 1e-3,
-                 matte_max_dim: int = 640):
+                 matte_max_dim: int | None = None):
         self.source = source
         self.segmenter = segmenter
         self.effects = list(effects)
@@ -46,7 +51,7 @@ class Pipeline:
         # and at 1280x720 they would cost 3x the 640x480 price for detail the
         # 256x256 segmenter cannot supply.  The finished alpha is upscaled to
         # the frame size once.
-        self.matte_max_dim = int(matte_max_dim)
+        self.matte_max_dim = MATTE_MAX_DIM if matte_max_dim is None else int(matte_max_dim)
         self._running = False
 
     def setup(self) -> None:
