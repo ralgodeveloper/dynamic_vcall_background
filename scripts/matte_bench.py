@@ -66,6 +66,7 @@ def main(argv=None):
     ap.add_argument("--models-dir", default="models")
     ap.add_argument("--smoothing", type=float, default=0.5)
     ap.add_argument("--hysteresis", type=float, default=0.06)
+    ap.add_argument("--matte-max-dim", type=int, default=640)
     args = ap.parse_args(argv)
 
     src = WebcamSource(args.camera, args.width, args.height, 30.0)
@@ -85,25 +86,41 @@ def main(argv=None):
     t_infer = (time.perf_counter() - t) / len(frames) * 1000
     seg.close()
 
-    refined, cleaned = [], []
-    t_ref = t_clean = 0.0
+    refined, cleaned, cleaned_work, work_frames = [], [], [], []
+    t_ref = t_clean = t_work = t_up = 0.0
     for a, f in zip(raw, frames):
         t0 = time.perf_counter()
-        r = refine_edges(a, f, 1.0)
+        wf, wa = f, a
+        if args.matte_max_dim and max(h, w) > args.matte_max_dim:
+            sc = args.matte_max_dim / float(max(h, w))
+            tw, th = max(2, int(round(w * sc))), max(2, int(round(h * sc)))
+            wf = cv2.resize(f, (tw, th), interpolation=cv2.INTER_AREA)
+            wa = cv2.resize(a, (tw, th), interpolation=cv2.INTER_AREA)
+        work_frames.append(wf)
+        t_work += time.perf_counter() - t0
+        t0 = time.perf_counter()
+        r = refine_edges(wa, wf, 1.0)
         t_ref += time.perf_counter() - t0
         t0 = time.perf_counter()
         c = clean_matte(r)
         t_clean += time.perf_counter() - t0
+        cleaned_work.append(c)
+        t0 = time.perf_counter()
+        if c.shape[:2] != (h, w):
+            c = cv2.resize(c, (w, h), interpolation=cv2.INTER_LINEAR)
+        t_up += time.perf_counter() - t0
         refined.append(r)
         cleaned.append(c)
     n = len(frames)
     t_ref = t_ref / n * 1000
     t_clean = t_clean / n * 1000
+    t_work = t_work / n * 1000
+    t_up = t_up / n * 1000
 
     sm = MaskSmoother(args.smoothing, motion_adaptive=True)
-    sm(cleaned[0], frames[0])
+    sm(cleaned_work[0], work_frames[0])
     t0 = time.perf_counter()
-    for a, f in zip(cleaned[1:], frames[1:]):
+    for a, f in zip(cleaned_work[1:], work_frames[1:]):
         sm(a, f)
     t_smooth = (time.perf_counter() - t0) / max(1, len(cleaned) - 1) * 1000
 
@@ -112,11 +129,11 @@ def main(argv=None):
         PersonMask(a, hysteresis=args.hysteresis).binary()
     t_hyst = (time.perf_counter() - t0) / n * 1000
 
-    print(f"\nper-frame cost (ms): infer {t_infer:.2f}  refine {t_ref:.2f}  "
-          f"clean {t_clean:.2f}  smooth {t_smooth:.2f}  "
-          f"hysteresis-binary {t_hyst:.2f}")
+    print(f"\nper-frame cost (ms): infer {t_infer:.2f}  scale {t_work:.2f}  "
+          f"refine {t_ref:.2f}  clean {t_clean:.2f}  up {t_up:.2f}  "
+          f"smooth {t_smooth:.2f}  hysteresis-binary {t_hyst:.2f}")
     print(f"matte post-processing total: "
-          f"{t_ref + t_clean + t_smooth + t_hyst:.2f} ms/frame")
+          f"{t_work + t_ref + t_clean + t_up + t_smooth + t_hyst:.2f} ms/frame")
 
     for name, alphas in (("raw", raw), ("refined+clean", cleaned)):
         bands = np.mean([band(a) for a in alphas])

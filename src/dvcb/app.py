@@ -62,6 +62,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="keep specks and small holes in the matte")
     p.add_argument("--no-motion-smoothing", action="store_true",
                    help="use the plain EMA instead of motion-adaptive smoothing")
+    p.add_argument("--matte-max-dim", type=int, default=640,
+                   help="long-side resolution cap for matte refinement (0 = frame)")
 
     p.add_argument("--models-dir", default="models", help="model cache directory")
     p.add_argument("--no-auto-download", action="store_true",
@@ -106,6 +108,7 @@ def build_cfg(args) -> dict:
             "hysteresis": args.mask_hysteresis,
             "clean": not args.no_mask_clean,
             "motion_adaptive": not args.no_motion_smoothing,
+            "max_dim": args.matte_max_dim,
             "mediapipe": {"model_path": None, "model": "mediapipe_selfie"},
         },
         "output": {
@@ -184,6 +187,7 @@ def main(argv: list[str] | None = None) -> int:
         clean=cfg["segmentation"]["clean"],
         hysteresis=cfg["segmentation"]["hysteresis"],
         motion_adaptive=cfg["segmentation"]["motion_adaptive"],
+        matte_max_dim=cfg["segmentation"]["max_dim"],
     )
     try:
         pipeline.setup()
