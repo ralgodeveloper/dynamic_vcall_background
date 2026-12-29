@@ -46,6 +46,15 @@ def test_refine_collapses_the_soft_band_onto_the_image_edge():
     assert np.abs(np.diff(row)).max() > 5.0 * np.abs(np.diff(alpha[H // 2])).max()
 
 
+def test_fast_subsampled_refine_matches_the_full_resolution_filter():
+    alpha = _soft_box(edge_x=78)
+    frame = _step_frame()
+    full = refine_edges(alpha, frame, strength=1.0, radius=4, subsample=1)
+    fast = refine_edges(alpha, frame, strength=1.0, radius=4, subsample=4)
+    assert float(np.abs(full - fast).mean()) < 0.02
+    assert _band_width(fast) < _band_width(alpha) * 0.5
+
+
 def test_refine_removes_the_skirt_the_guided_filter_leaves_behind():
     alpha = _soft_box(edge_x=78)
     out = refine_edges(alpha, _step_frame(), strength=1.0, radius=4)

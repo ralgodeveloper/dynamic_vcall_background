@@ -99,13 +99,15 @@ class MaskSmoother:
     """
 
     def __init__(self, alpha: float = 0.5, motion_adaptive: bool = True,
-                 motion_scale: float = 16.0):
+                 motion_scale: float = 16.0, motion_floor: float = 4.0):
         if not 0.0 <= alpha <= 1.0:
             raise ValueError("alpha must be in [0, 1]")
         self.alpha = alpha
         self.motion_adaptive = bool(motion_adaptive)
-        # luminance difference (0..255) at which motion is fully trusted
+        # luminance difference (0..255) at which motion is fully trusted;
+        # differences below `motion_floor` are sensor noise and ignored
         self.motion_scale = max(1.0, float(motion_scale))
+        self.motion_floor = min(float(motion_floor), self.motion_scale - 1.0)
         self._state: np.ndarray | None = None
         self._gray: np.ndarray | None = None
 
@@ -120,16 +122,19 @@ class MaskSmoother:
             self._gray = gray
             return self._state
 
+        ka = np.float32(self.alpha)
         if gray is not None and self._gray is not None and self._gray.shape == gray.shape:
-            diff = cv2.absdiff(gray, self._gray).astype(np.float32)
-            motion = np.minimum(diff * (1.0 / self.motion_scale), 1.0)
-            # grow the motion region a little so a moving contour does not
-            # leave a thin trailing edge of the old matte
-            motion = cv2.blur(motion, (9, 9))
-            w = np.float32(self.alpha) * (1.0 - motion)
-            self._state = w * self._state + (1.0 - w) * a
+            # blur the difference in 8-bit (cheap, and it widens the moving
+            # region so a moving contour leaves no thin trailing edge)
+            diff = cv2.blur(cv2.absdiff(gray, self._gray), (9, 9)).astype(np.float32)
+            span = max(1.0, self.motion_scale - self.motion_floor)
+            motion = np.minimum(np.maximum(diff - np.float32(self.motion_floor), 0.0)
+                                * np.float32(1.0 / span), 1.0)
+            w = ka * (1.0 - motion)
         else:
-            self._state = np.float32(self.alpha) * self._state + np.float32(1.0 - self.alpha) * a
+            w = ka
+        # state = w*state + (1-w)*a, written to touch memory once per term
+        self._state = a + w * (self._state - a)
         self._gray = gray
         return self._state
 

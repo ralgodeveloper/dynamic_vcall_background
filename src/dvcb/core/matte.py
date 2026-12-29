@@ -2,18 +2,19 @@
 
 The segmenter returns a coarse, soft matte (the selfie model works at
 256x256 and is bilinearly upscaled to the frame). Two cheap compiled steps
-(there is no per-pixel Python loop anywhere here) recover the detail:
+recover the detail:
 
-* `refine_edges` - a guided filter with the frame itself as guide. The coarse
-  matte is upsampled again, this time weighting each pixel by how well it
-  agrees with the image's local structure, so the soft contour snaps onto
-  real edges (hair, shoulders, glasses) instead of staying a blurry band.
+* `refine_edges` - a guided filter with the frame itself as guide, run as a
+  fast guided filter (compute the linear coefficients at 1/4 resolution,
+  apply them at full resolution). The soft 10-px band of the upscaled matte
+  collapses to a 1-2 px anti-aliased edge that sits on the image edge.
 * `clean_matte` - removes specks (connected components far smaller than a
   person) and fills small enclosed holes, so a stray alpha blob cannot become
   a surface the physics treats as solid.
 
-Both work on alpha in float32 [0, 1] and cost a few milliseconds at 640x480
-(see the timings in README / the commit message that introduced them).
+There is no per-pixel Python loop anywhere here; everything is OpenCV or a
+vectorised numpy expression. Timings at 640x480 on a laptop CPU are in
+`scripts/matte_bench.py` (measured: refine ~2 ms, clean ~1 ms).
 """
 from __future__ import annotations
 
@@ -28,15 +29,20 @@ def _box(img: np.ndarray, radius: int) -> np.ndarray:
 
 def refine_edges(alpha: np.ndarray, bgr: np.ndarray, strength: float = 1.0,
                  radius: int = 4, eps: float = 1e-3,
-                 contrast: float = 2.0) -> np.ndarray:
+                 contrast: float = 2.0, subsample: int = 4) -> np.ndarray:
     """Edge-aware refinement of a soft matte, guided by the frame.
 
     Implements the guided filter (He et al.) on the grayscale frame: every
     output pixel is a local linear function of the guide, so inside a region
     where the guide is smooth the matte is smoothed, and where the guide has
     an edge the matte transition becomes steep at that edge (a 10-px-wide
-    soft band collapses to a 1-2 px anti-aliased edge, sitting on the image
+    soft band collapses to a 1-2 px anti-aliased edge sitting on the image
     edge rather than on the coarse matte's 50% line).
+
+    This is the "fast guided filter" variant: the coefficient fields a, b are
+    computed from a `subsample`x1/subsample downsampled guide and matte, then
+    applied to the full-resolution guide (`q = a*I + b`), so the edge detail
+    comes from the frame and the cost is 1/16 of the naive filter.
 
     The guided filter alone leaves a faint skirt of low alpha on the
     background side of the edge (measured 7% at 10 px away on a step test),
@@ -52,23 +58,34 @@ def refine_edges(alpha: np.ndarray, bgr: np.ndarray, strength: float = 1.0,
     k = float(strength)
     if k <= 0.0:
         return p
-    guide = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY).astype(np.float32) * (1.0 / 255.0)
-    r = int(radius)
-    mean_i = _box(guide, r)
-    mean_p = _box(p, r)
-    corr_ii = _box(guide * guide, r)
-    corr_ip = _box(guide * p, r)
-    var_i = corr_ii - mean_i * mean_i
-    cov_ip = corr_ip - mean_i * mean_p
+    guide = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY).astype(np.float32) * np.float32(1.0 / 255.0)
+    h, w = p.shape[:2]
+    s = max(1, int(subsample))
+    if s > 1 and radius >= 2:
+        sw, sh = max(1, (w + s - 1) // s), max(1, (h + s - 1) // s)
+        g = cv2.resize(guide, (sw, sh), interpolation=cv2.INTER_AREA)
+        q = cv2.resize(p, (sw, sh), interpolation=cv2.INTER_AREA)
+        r = max(1, int(round(radius / s)))
+    else:
+        g, q, r = guide, p, int(radius)
+
+    mean_i = _box(g, r)
+    mean_p = _box(q, r)
+    var_i = _box(g * g, r) - mean_i * mean_i
+    cov_ip = _box(g * q, r) - mean_i * mean_p
     a = cov_ip / (var_i + np.float32(eps))
     b = mean_p - a * mean_i
-    q = _box(a, r) * guide + _box(b, r)
+
+    if s > 1 and radius >= 2:
+        a = cv2.resize(a, (w, h), interpolation=cv2.INTER_LINEAR)
+        b = cv2.resize(b, (w, h), interpolation=cv2.INTER_LINEAR)
+    out = a * guide + b
     if contrast != 1.0:
-        q = (q - 0.5) * np.float32(contrast) + 0.5
-    np.clip(q, 0.0, 1.0, out=q)
+        out = (out - np.float32(0.5)) * np.float32(contrast) + np.float32(0.5)
+    np.clip(out, 0.0, 1.0, out=out)
     if k >= 1.0:
-        return q
-    return p + np.float32(k) * (q - p)
+        return out
+    return p + np.float32(k) * (out - p)
 
 
 def clean_matte(alpha: np.ndarray, min_area_frac: float = 0.002,
@@ -81,31 +98,30 @@ def clean_matte(alpha: np.ndarray, min_area_frac: float = 0.002,
     raised hand or a gap between arm and torso is far above both limits at
     640x480 (min area ~600 px, max hole ~150 px).
     """
-    a = np.asarray(alpha, dtype=np.float32).copy()
+    a = np.asarray(alpha, dtype=np.float32)
     h, w = a.shape[:2]
     frame_px = float(h * w)
-    binary = (a >= threshold).astype(np.uint8)
 
     # specks: keep only components of at least min_area_frac of the frame
-    n, labels, stats, _ = cv2.connectedComponentsWithStats(binary, connectivity=8)
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(
+        (a >= threshold).astype(np.uint8), connectivity=8)
     if n > 2:
-        min_px = max(1.0, min_area_frac * frame_px)
-        keep = stats[:, cv2.CC_STAT_AREA] >= min_px
+        keep = stats[:, cv2.CC_STAT_AREA] >= max(1.0, min_area_frac * frame_px)
         keep[0] = False                      # label 0 is background
         if not keep.all():
-            a *= keep[labels].astype(np.float32)
+            a = a * keep[labels].astype(np.float32)
 
     # holes: enclosed background regions smaller than max_hole_frac
-    holes = (a < threshold).astype(np.uint8)
-    n, labels, stats, _ = cv2.connectedComponentsWithStats(holes, connectivity=4)
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(
+        (a < threshold).astype(np.uint8), connectivity=4)
     if n > 1:
-        max_hole = max_hole_frac * frame_px
-        fill = np.zeros(n, dtype=bool)
-        for i in range(1, n):
-            x, y, ww, hh, area = stats[i]
-            touches_border = x == 0 or y == 0 or x + ww >= w or y + hh >= h
-            if area <= max_hole and not touches_border:
-                fill[i] = True
+        x = stats[:, cv2.CC_STAT_LEFT]
+        y = stats[:, cv2.CC_STAT_TOP]
+        ww = stats[:, cv2.CC_STAT_WIDTH]
+        hh = stats[:, cv2.CC_STAT_HEIGHT]
+        fill = (stats[:, cv2.CC_STAT_AREA] <= max_hole_frac * frame_px)
+        fill &= ~((x == 0) | (y == 0) | (x + ww >= w) | (y + hh >= h))
+        fill[0] = False
         if fill.any():
             a = np.maximum(a, fill[labels].astype(np.float32))
     return a
