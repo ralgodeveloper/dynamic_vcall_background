@@ -4,7 +4,7 @@ This is the ONLY module that imports both dvcb.core and dvcb.features. It parses
 the command line, builds the stages, resolves effects by name, and runs.
 
     python -m dvcb --preview
-    python -m dvcb --output virtualcam --background blur --blur-sigma 5
+    python -m dvcb --output virtualcam --background blur --blur-sigma 10
     python -m dvcb --effects coin_rain --opt coin_rain.spawn_rate=10
     python -m dvcb doctor
 """
@@ -71,7 +71,7 @@ def build_parser() -> argparse.ArgumentParser:
                    choices=["keep", "blur", "replace"],
                    help="background mode (default: keep)")
     p.add_argument("--background-image", default=None)
-    p.add_argument("--blur-sigma", type=float, default=5.0)
+    p.add_argument("--blur-sigma", type=float, default=10.0)
 
     p.add_argument("--effects", default=None,
                    help="comma list of effect names to enable (default: all registered)")

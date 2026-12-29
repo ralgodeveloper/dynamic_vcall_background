@@ -83,7 +83,7 @@ python -m dvcb --preview
 python -m dvcb --output virtualcam
 
 # blurred background
-python -m dvcb --preview --background blur --blur-sigma 5
+python -m dvcb --preview --background blur --blur-sigma 10
 
 # only the coin feature, tuned
 python -m dvcb --preview --effects coin_rain --opt coin_rain.spawn_rate=10 --opt coin_rain.coin_radius=26
@@ -117,7 +117,7 @@ relative to the current directory (so the downloaded model cache stays put).
 | `--vcam-device` | Unity Video Capture | virtual camera device name |
 | `--background` | keep | blur / keep / replace |
 | `--background-image` | none | image path for `replace` |
-| `--blur-sigma` | 5 | blur strength |
+| `--blur-sigma` | 10 | blur strength |
 | `--effects` | all registered | comma list to enable |
 | `--disable-effect` | — | disable one effect (repeatable) |
 | `--opt EFFECT.KEY=VALUE` | — | override an effect config value (repeatable) |

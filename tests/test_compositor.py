@@ -107,7 +107,7 @@ def test_background_defaults_to_keep_and_blur_matches_a_full_gaussian():
     from dvcb.app import build_parser
 
     args = build_parser().parse_args([])
-    assert args.background == "keep" and args.blur_sigma == 5.0
+    assert args.background == "keep" and args.blur_sigma == 10.0
 
     yy, xx = np.mgrid[0:240, 0:320].astype(np.float32)
     img = np.dstack([xx * 0.8, yy * 1.0, (xx + yy) * 0.5])
