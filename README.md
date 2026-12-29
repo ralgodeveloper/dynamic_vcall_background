@@ -110,7 +110,6 @@ directory (so the downloaded models stay put).
 | `--width` / `--height` | 1280 / 720 | frame size |
 | `--camera` | 0 | webcam index |
 | `--segmenter` | mediapipe | person matte backend: `mediapipe` (CPU, Apache-2.0) or `rvm` (ONNX Runtime, GPL-3.0 model) |
-| `--matte-refine` | 1.0 | edge-aware matte refinement strength, 0–1 (0 = off) |
 | `--virtualcam` | off | feed the virtual camera (UnityCapture, else OBS) instead of the preview window |
 | `--background` | keep | keep / blur / replace |
 | `--background-image` | none | image path for `replace` |
@@ -118,10 +117,10 @@ directory (so the downloaded models stay put).
 | `--effects` | all registered | comma list to enable |
 | `--list-effects` | — | print registered effect names and exit |
 
-Everything else is a fixed default in code: frame pacing is the camera's own
-frame rate, capture backend is auto, matte smoothing is 0.5, model cache is
-`models/` with auto-download on, and per-effect knobs live in each effect's
-`DEFAULTS` dict.
+Everything else is a fixed default in code: the person matte is used exactly
+as the segmenter returns it (no filtering passes), frame pacing is the camera's
+own frame rate, capture backend is auto, model cache is `models/` with
+auto-download on, and per-effect knobs live in each effect's `DEFAULTS` dict.
 
 ---
 

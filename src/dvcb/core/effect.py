@@ -49,7 +49,7 @@ class Effect(ABC):
         dt : float
             Fixed timestep in seconds (do not accumulate variable dt).
         mask : PersonMask
-            The smoothed person matte + derived geometry.
+            The person matte + derived geometry.
         frame : np.ndarray
             Current BGR frame (uint8, HxWx3). Read-only by convention.
         """

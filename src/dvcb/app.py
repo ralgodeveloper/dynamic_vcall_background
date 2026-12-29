@@ -33,8 +33,6 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--segmenter", default="mediapipe",
                    choices=["mediapipe", "rvm"],
                    help="person matte backend; rvm needs onnxruntime (GPL-3.0 model)")
-    p.add_argument("--matte-refine", type=float, default=1.0,
-                   help="edge-aware matte refinement strength, 0-1 (0 = off)")
 
     p.add_argument("--virtualcam", action="store_true",
                    help="feed the virtual camera instead of a preview window")
@@ -60,7 +58,6 @@ def build_cfg(args) -> dict:
         "models": {"dir": MODELS_DIR, "auto_download": True},
         "segmentation": {
             "segmenter": args.segmenter,
-            "refine": args.matte_refine,
             "mediapipe": {"model_path": None, "model": "mediapipe_selfie"},
             "rvm": {"model_path": None, "downsample_ratio": 0.0, "max_dim": 640},
         },
@@ -119,7 +116,6 @@ def main(argv: list[str] | None = None) -> int:
         compositor=compositor,
         sink=build_sink(cfg, fps),
         clock=FrameClock(fps),
-        refine=cfg["segmentation"]["refine"],
     )
     try:
         pipeline.setup()

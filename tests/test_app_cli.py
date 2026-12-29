@@ -16,7 +16,6 @@ def test_parser_defaults():
     a = parse()
     assert (a.width, a.height, a.camera) == (1280, 720, 0)
     assert a.segmenter == "mediapipe"
-    assert a.matte_refine == 1.0
     assert a.virtualcam is False
     assert a.background == "keep"
     assert a.background_image is None
@@ -27,7 +26,7 @@ def test_parser_defaults():
 @pytest.mark.parametrize("flag", [
     "--preview", "--output", "--driver", "--vcam-device", "--fps",
     "--capture-backend", "--smoothing", "--models-dir", "--no-auto-download",
-    "--opt", "--disable-effect",
+    "--opt", "--disable-effect", "--matte-refine",
 ])
 def test_cut_flags_are_gone(flag):
     with pytest.raises(SystemExit):
@@ -40,13 +39,13 @@ def test_defaults_to_the_preview_window_and_virtualcam_switches_it():
 
 
 def test_build_cfg_has_no_fps_smoothing_or_model_overrides():
-    cfg = build_cfg(parse("--segmenter", "rvm", "--matte-refine", "0.25"))
+    cfg = build_cfg(parse("--segmenter", "rvm"))
     assert cfg["pipeline"] == {"width": 1280, "height": 720}
     assert cfg["capture"] == {"device": 0, "backend": "auto"}
     assert cfg["models"] == {"dir": "models", "auto_download": True}
     seg = cfg["segmentation"]
-    assert seg["segmenter"] == "rvm" and seg["refine"] == 0.25
-    assert "smoothing" not in seg
+    assert seg["segmenter"] == "rvm"
+    assert "smoothing" not in seg and "refine" not in seg
     assert cfg["compositor"] == {"background": "keep",
                                  "background_image": None,
                                  "blur_sigma": 10.0}

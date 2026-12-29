@@ -16,10 +16,6 @@ Zoom sees an ordinary webcam.
         |
     Segmenter        (segmentation.py) BGR -> PersonMask   [MediaPipe; optional RVM]
         |
-    MatteRefiner     (matte.py)        guided-filter edge refinement, cleanup
-        |
-    MaskSmoother     (mask.py)         motion-adaptive EMA, hysteresis cut
-        |
     Effect[]         (features/*)      update(dt, mask, frame); draw layers
         |
     Compositor       (compositor.py)   background -> behind -> person -> front
@@ -34,7 +30,8 @@ This is enforced by `tests/test_architecture.py`.
 The core exposes exactly two things to a feature:
 
 1. `EffectContext` — width, height, fps, and the effect's own config block.
-2. `PersonMask`    — the smoothed alpha matte plus derived geometry
+2. `PersonMask`    — the alpha matte, exactly as the segmenter returned it
+   (plain 0.5 threshold for geometry), plus derived geometry
    (`heightfield()`, `contains()`, `normal_at()`).
 
 A feature implements `core.effect.Effect`:
@@ -84,7 +81,6 @@ No core file changes.
 ## Real-time budget (720p30 -> 33 ms/frame)
 
     capture + segmentation (MediaPipe, CPU)  14-26 ms
-    mask smoothing + geometry                 3-5  ms
     effect update (physics, ~100 coins)       1-3  ms
     render + composite                        5-10 ms
     ---------------------------------------------------
