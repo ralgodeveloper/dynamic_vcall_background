@@ -28,6 +28,9 @@ class FakeSession:
         rec = [np.full((1, 1, 1, 1), float(i + 1), np.float32) for i in range(4)]
         return [fgr, pha, *rec]
 
+    def get_providers(self):
+        return list(self.providers or ["CPUExecutionProvider"])
+
     def release(self):
         self.released = True
 

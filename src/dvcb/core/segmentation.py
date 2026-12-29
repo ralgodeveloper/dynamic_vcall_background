@@ -133,7 +133,21 @@ class RvmSegmenter(Segmenter):
         order = list(providers) if providers else [
             "CUDAExecutionProvider", "DmlExecutionProvider", "CPUExecutionProvider"]
         self.providers = [p for p in order if p in avail] or ["CPUExecutionProvider"]
+        if "CUDAExecutionProvider" in self.providers:
+            # onnxruntime-gpu lists the CUDA provider even when its CUDA/cuDNN
+            # DLLs cannot be loaded; preload_dlls() (ORT >= 1.21) pulls them
+            # from the nvidia-* pip wheels, otherwise the session silently
+            # falls back to the CPU.
+            preload = getattr(self._ort, "preload_dlls", None)
+            if preload is not None:
+                try:
+                    preload()
+                except Exception:
+                    pass
         self._session = self._ort.InferenceSession(model_path, providers=self.providers)
+        # the session tells the truth: a broken CUDA provider falls back to CPU
+        if hasattr(self._session, "get_providers"):
+            self.providers = list(self._session.get_providers())
         self.downsample_ratio = float(downsample_ratio or 0.0)
         self.max_dim = int(max_dim or 0)   # 0 = feed the frame at its own size
         self._rec: list | None = None
