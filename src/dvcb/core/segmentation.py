@@ -148,6 +148,11 @@ class RvmSegmenter(Segmenter):
         # the session tells the truth: a broken CUDA provider falls back to CPU
         if hasattr(self._session, "get_providers"):
             self.providers = list(self._session.get_providers())
+            if self.providers and self.providers[0] != "CUDAExecutionProvider" \
+                    and "CUDAExecutionProvider" in avail:
+                print("[dvcb] warning: CUDAExecutionProvider did not initialise "
+                      "(CUDA/cuDNN DLLs missing?) - RVM is running on "
+                      f"{self.providers[0]}", flush=True)
         self.downsample_ratio = float(downsample_ratio or 0.0)
         self.max_dim = int(max_dim or 0)   # 0 = feed the frame at its own size
         self._rec: list | None = None
