@@ -46,7 +46,7 @@ from .physics import CoinWorld
 from .render import CoinRenderer
 
 DEFAULTS = {
-    "coin_radius": 13.2,
+    "coin_radius": 19.8,     # 50% larger than the original 13.2
     "gravity": 981,          # screen pixels/s^2, positive = downward
     "friction": 0.6,
     "elasticity": 0.2,
@@ -138,17 +138,33 @@ class CoinRainEffect(Effect):
             return
         # painter's order: far coins first
         coins = sorted(self.world.coins(), key=lambda c: c.z)
-        for c in coins:
+        # Drawn position of each coin. The collision circle stands a full
+        # radius off the outline while the flat disc is drawn only k*r tall, so
+        # a lying coin is drawn resting ON its support: the outline itself for
+        # layer 0, and for a stacked coin the disc it rests on (one coin
+        # thickness higher). The physics circles of a pile stay 2r apart; the
+        # drawn pile must not show that gap.
+        drawn: dict = {}
+        for c in sorted(coins, key=lambda c: c.stack_layer):
             x, y = c.body.position.x, c.body.position.y
             if c.lying:
-                # The physics holds a lying disc in the surface's plane, so it is
-                # drawn squashed along the surface normal. Rest it ON the
-                # surface: the collision circle stands a full radius off the
-                # outline, the drawn disc is only k*r tall there.
                 z = min(max(c.z, 0.0), 1.0)
-                rest = c.radius * (1.0 - abs(math.cos(c.flip))) * (0.86 + 0.28 * z)
-                x -= c.nx * rest
-                y -= c.ny * rest
+                sup = [drawn[id(o)] for o in c.coin_contacts
+                       if o is not c and o.lying and id(o) in drawn
+                       and o.stack_layer == c.stack_layer - 1]
+                if c.stack_layer > 0 and sup:
+                    bx = sum(p[0] for p in sup) / len(sup)
+                    by = sum(p[1] for p in sup) / len(sup)
+                    step = 2.0 * max(abs(math.cos(c.flip)), self.renderer.thickness) * c.radius
+                    x = bx - c.nx * step
+                    y = by - c.ny * step
+                else:
+                    rest = c.radius * (1.0 - abs(math.cos(c.flip))) * (0.86 + 0.28 * z)
+                    x -= c.nx * rest
+                    y -= c.ny * rest
+            drawn[id(c)] = (x, y)
+        for c in coins:
+            x, y = drawn[id(c)]
             self.renderer.draw(frame, x, y, c.angle, c.flip, c.flip_axis,
                                radius=c.radius, variant=c.variant, z=c.z)
 

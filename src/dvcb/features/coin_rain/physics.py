@@ -61,13 +61,18 @@ down a shoulder and hops over its bumps - with a contact-only rule a live-camera
 trace showed coins flat 0.47 s, airborne 0.45 s, flat again, i.e. flip-flopping
 down the body.
 
+Coins stack: a coin that rests on another lying coin is supported by it, so it
+lies flat too and the pile grows upward instead of coins merging into the same
+spot (coins are solid to each other, and a lying coin does not stop being a
+collision body).
+
 Coordinate system is screen pixels (y grows downward), so gravity is positive.
 """
 from __future__ import annotations
 
 import math
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import cv2
@@ -82,12 +87,15 @@ class Coin:
 
     body: Any
     shape: Any
-    radius: float = 13.2
+    radius: float = 19.8
     angle: float = 0.0
     touching: bool = False        # in contact with the person THIS step
     touching_prev: bool = False   # contact state one step ago (edge detection)
     lying: bool = False           # touching, or within release_delay of touching
     since_contact: float = 0.0    # seconds since the last touching step
+    coin_contacts: list = field(default_factory=list)  # other coins touched this step
+    resting_on_coin: bool = False  # in contact with a LYING coin (stacked)
+    stack_layer: int = 0           # 0 = on the body, 1+ = stacked on coins
     nx: float = 0.0               # outward surface normal at the coin (screen)
     ny: float = -1.0
     flip: float = 0.0             # tumble phase (radians), drives the projected squash
@@ -117,7 +125,7 @@ class CoinWorld:
     # surface normal it lies on) is frozen instead of following matte noise
     _REST_SPEED = 6.0
 
-    def __init__(self, width: int, height: int, radius: float = 13.2,
+    def __init__(self, width: int, height: int, radius: float = 19.8,
                  gravity: float = 981, friction: float = 0.6,
                  elasticity: float = 0.2, max_coins: int = 120,
                  spawn_rate: float = 6.0,
@@ -186,19 +194,12 @@ class CoinWorld:
         # geometry is rebuilt (removing a shape never fires `separate`).
         if hasattr(self.space, "on_collision"):
             self.space.on_collision(COIN_TYPE, BODY_TYPE, pre_solve=self._pre_solve)
+            self.space.on_collision(COIN_TYPE, COIN_TYPE, pre_solve=self._pre_solve_coins)
         else:
             handler = self.space.add_collision_handler(COIN_TYPE, BODY_TYPE)
             handler.pre_solve = self._pre_solve
-
-    def _set_coin_solid(self, coin: Coin, solid: bool) -> None:
-        """Collide with other coins, or not.
-
-        A coin lying flat is part of the surface it rests on: dropping coins
-        must not bounce off it or knock it off, they fall straight through it.
-        It still collides with the person's outline, so it keeps its support.
-        """
-        mask = ALL_CATS if solid else ALL_CATS & ~COIN_CAT
-        coin.shape.filter = self._pymunk.ShapeFilter(categories=COIN_CAT, mask=mask)
+            coin_handler = self.space.add_collision_handler(COIN_TYPE, COIN_TYPE)
+            coin_handler.pre_solve = self._pre_solve_coins
 
     # ------------------------------------------------------------ contacts
     def _pre_solve(self, arbiter, space, data):
@@ -207,6 +208,22 @@ class CoinWorld:
                 coin = self._by_body.get(shape.body)
                 if coin is not None:
                     coin.touching = True
+        return True
+
+    def _pre_solve_coins(self, arbiter, space, data):
+        """Record coin-coin contacts: a coin touching a LYING coin is supported
+        by the pile and lies flat on it too."""
+        coins = [self._by_body.get(s.body) for s in arbiter.shapes
+                 if s.collision_type == COIN_TYPE]
+        a, b = coins[0], coins[1]
+        if a is None or b is None:
+            return True
+        a.coin_contacts.append(b)
+        b.coin_contacts.append(a)
+        if b.lying:
+            a.resting_on_coin = True
+        if a.lying:
+            b.resting_on_coin = True
         return True
 
     # ------------------------------------------------------------ geometry
@@ -326,6 +343,8 @@ class CoinWorld:
     def step(self, dt: float) -> None:
         for coin in self._coins:
             coin.touching = False
+            coin.coin_contacts.clear()
+            coin.resting_on_coin = False
         # The person's outline is zero-thickness segments, so a coin that moves
         # more than its radius in one step jumps clean over a segment: the
         # discrete overlap test never sees a contact and the coin falls straight
@@ -344,11 +363,16 @@ class CoinWorld:
 
         for coin in list(self._coins):
             touching = coin.touching
+            on_coin = coin.resting_on_coin
             x, y = coin.body.position
             depth = self._inside_depth(x, y)     # signed: >0 inside the person
             near = abs(depth) <= coin.radius * self.proximity
 
             if touching:
+                lying = True
+                coin.since_contact = 0.0
+            elif on_coin:
+                # resting on another lying coin: the pile supports it
                 lying = True
                 coin.since_contact = 0.0
             elif coin.lying and near:
@@ -385,10 +409,9 @@ class CoinWorld:
 
             if lying:
                 if not coin.lying:
-                    # landed: remember the tumble, and stop being an obstacle
+                    # landed: remember the tumble so it can resume later
                     coin.spin_hold = coin.spin
                     coin.precess_hold = coin.precess
-                    self._set_coin_solid(coin, False)
                 coin.spin = 0.0
                 coin.precess = 0.0
                 # lying = sliding; a disc does not roll like a wheel
@@ -421,7 +444,6 @@ class CoinWorld:
                     # lying pose, so the tumble just carries on
                     coin.spin = coin.spin_hold
                     coin.precess = coin.precess_hold
-                    self._set_coin_solid(coin, True)
                 coin.flip += coin.spin * dt
                 coin.flip_axis += coin.precess * dt
 
@@ -432,12 +454,42 @@ class CoinWorld:
             margin = coin.radius * 4
             if y > self.height + margin or x < -margin or x > self.width + margin:
                 self._remove(coin)
-            elif not touching and depth > coin.radius * 0.6:
+            elif not touching and not on_coin and depth > coin.radius * 0.6:
                 # coins only exist on or in front of the person, never behind:
                 # an airborne coin the outline moved over is dropped rather
                 # than drawn over the body. A touching coin is at the boundary
                 # by definition, so a resting coin is never dropped.
                 self._remove(coin)
+
+        self._resolve_stack_layers()
+
+    def _resolve_stack_layers(self) -> None:
+        """Layer index of each lying coin: 0 on the body, 1+ on other coins.
+
+        A coin only counts the coins BELOW it (on the side opposite the
+        surface normal) as supporters, so two coins touching each other cannot
+        both claim the other is underneath.
+        """
+        for c in self._coins:
+            c.stack_layer = 0
+        for _ in range(len(self._coins) + 1):
+            changed = False
+            for c in self._coins:
+                if not c.lying or c.touching:
+                    continue
+                px, py = c.body.position
+                best = 0
+                for o in c.coin_contacts:
+                    if o is c or not o.lying:
+                        continue
+                    ox, oy = o.body.position
+                    if (ox - px) * c.nx + (oy - py) * c.ny < 0.0:   # o sits below c
+                        best = max(best, o.stack_layer + 1)
+                if best != c.stack_layer:
+                    c.stack_layer = best
+                    changed = True
+            if not changed:
+                break
 
     def _outward_normal(self, x: float, y: float, depth: float) -> tuple[float, float]:
         """Unit normal of the outline at the point nearest to (x, y), pointing

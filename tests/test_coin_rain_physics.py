@@ -306,10 +306,10 @@ def test_a_coin_against_a_vertical_flank_does_not_lie_flat():
     assert not lied, "a vertical flank must not hold a coin flat"
 
 
-def test_a_coin_lying_flat_does_not_obstruct_dropping_coins():
-    """A lying coin is part of the surface: another coin dropped onto it passes
-    straight through and lands on the shelf itself, and the lying coin is not
-    knocked away."""
+def test_a_coin_dropped_onto_a_lying_coin_stacks_instead_of_overlapping():
+    """Coins are solid to each other: a coin dropped onto a lying coin rests on
+    top of it (a stack), it does not pass through or merge into the same spot,
+    and the lying coin under it is not knocked away."""
     a = np.zeros((H, W), np.float32)
     a[120:240, 40:280] = 1.0
     shelf = PersonMask(a)
@@ -333,14 +333,21 @@ def test_a_coin_lying_flat_does_not_obstruct_dropping_coins():
     x0, y0 = rest.body.position
     drop.body.position = (x0, 30)
     drop.body.velocity = (0.0, 0.0)
+    for _ in range(20):                   # let it fall freely first
+        world.set_body_geometry(shelf)
+        world.step(DT)
     for _ in range(int(1.0 / DT)):
         world.set_body_geometry(shelf)
         world.step(DT)
-    assert drop.body.position.y > y0 - 4.0, (
-        f"the dropping coin stopped on the lying one: y={drop.body.position.y:.1f}, "
+    assert drop in world.coins() and drop.lying, "the dropped coin must land on the pile"
+    assert drop.body.position.y < y0 - 1.5 * rest.radius, (
+        f"the dropped coin did not stop on top of the lying one: y={drop.body.position.y:.1f}, "
         f"lying at {y0:.1f}")
+    assert drop.stack_layer == 1, "the upper coin of a pile is layer 1"
+    assert (drop.body.position - rest.body.position).length >= 0.95 * (rest.radius + drop.radius), \
+        "coins of a pile must not overlap"
     assert abs(rest.body.position.x - x0) < 2.0 and abs(rest.body.position.y - y0) < 2.0, \
-        "the lying coin was knocked by the coin falling through it"
+        "the lying coin was knocked by the coin stacking on it"
 
 
 def test_an_airborne_coin_inside_the_silhouette_is_dropped():
