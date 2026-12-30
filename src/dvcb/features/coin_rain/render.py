@@ -69,7 +69,7 @@ class CoinRenderer:
         How much a far coin (z=0) is darkened relative to a near one (z=1).
     """
 
-    def __init__(self, radius: float = 19.8, thickness: float = 0.10,
+    def __init__(self, radius: float = 13.2, thickness: float = 0.10,
                  specular: float = 0.9, rim_light: float = 0.6,
                  gamma_correct: bool = False,
                  dome: float = 0.3,
